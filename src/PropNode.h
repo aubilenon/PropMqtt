@@ -62,11 +62,17 @@ private:
 	bool m_wasConnected;
 	bool m_begun;
 
+	bool m_otaEnabled;
+	bool m_otaStarted;
+	const char *m_otaPassword;
+
 	std::string topicFor(const PropDevice &device, const char *subtopic) const;
 	void onMessage(const char *topic, const uint8_t *payload, unsigned int length);
 	bool tryConnect();
 	void onConnected();
 	void publishInfo();
+	void startOta();
+	void onOtaStart();
 
 public:
 	/** `name` identifies this board on the broker and in its client id. */
@@ -89,6 +95,20 @@ public:
 	void setPayloadCapacity(size_t bytes) { m_capacity = bytes; }
 	/** Reported in the info topic. Handy for telling two deployments apart. */
 	void setBuild(const char *build) { m_build = build; }
+
+	/**
+	 * Over-the-air updates, on by default.
+	 *
+	 * OTA starts once the link has an IP, and advertises over mDNS under the
+	 * node name -- so you can flash by name rather than hunting for the IP of
+	 * one prop among a roomful:
+	 *
+	 *      arduino-cli upload -b esp32:esp32:esp32-poe -p parlor.local .
+	 *
+	 * Requires a two-app-partition scheme, which is the default on esp32.
+	 */
+	void setOtaEnabled(bool enabled) { m_otaEnabled = enabled; }
+	void setOtaPassword(const char *password) { m_otaPassword = password; }
 
 	void add(PropDevice &device);
 

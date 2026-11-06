@@ -1,5 +1,7 @@
 #include "PropNode.h"
 
+#include <ArduinoOTA.h>
+
 static const uint32_t ReconnectMinMs = 500;
 static const uint32_t ReconnectMaxMs = 10000;
 
@@ -19,7 +21,10 @@ PropNode::PropNode(const char *name)
 	  m_in(nullptr),
 	  m_backoffMs(ReconnectMinMs),
 	  m_wasConnected(false),
-	  m_begun(false) {
+	  m_begun(false),
+	  m_otaEnabled(true),
+	  m_otaStarted(false),
+	  m_otaPassword(nullptr) {
 	m_base = std::string("props/") + name;
 	s_instance = this;
 }
@@ -168,9 +173,54 @@ void PropNode::publishInfo() {
 	}
 }
 
+void PropNode::startOta() {
+	ArduinoOTA.setHostname(m_name);
+	if (m_otaPassword) {
+		ArduinoOTA.setPassword(m_otaPassword);
+	}
+	ArduinoOTA.onStart([this]() { onOtaStart(); });
+	ArduinoOTA.onEnd([]() { Serial.println("\n[ota] complete, rebooting"); });
+	ArduinoOTA.onProgress([](unsigned int done, unsigned int total) {
+		static int lastPercent = -1;
+		int percent = total ? (int)((done * 100ULL) / total) : 0;
+		if (percent != lastPercent && percent % 10 == 0) {
+			lastPercent = percent;
+			Serial.printf("[ota] %d%%\n", percent);
+		}
+	});
+	ArduinoOTA.onError([](ota_error_t error) { Serial.printf("[ota] error %u\n", error); });
+	ArduinoOTA.begin();
+	m_otaStarted = true;
+	Serial.printf("[node] OTA ready, advertised as %s.local\n", m_name);
+}
+
+void PropNode::onOtaStart() {
+	Serial.println("[ota] update starting");
+	// Say why we are going away before we go away. The LWT would fire anyway,
+	// but it cannot distinguish a deliberate update from a crash or a pulled
+	// cable, and that distinction is the whole value of a status topic.
+	if (m_mqtt.connected()) {
+		std::string statusTopic = m_base + "/status";
+		m_mqtt.publish(statusTopic.c_str(), "{\"online\":false,\"reason\":\"update\"}", true);
+		m_mqtt.disconnect();
+	}
+	m_wasConnected = false;
+}
+
 void PropNode::loop() {
 	if (!m_begun || !m_link) {
 		return;
+	}
+
+	// OTA needs an IP, so it cannot start in begin(). Starting it here also
+	// means it recovers if the link comes up late.
+	if (m_otaEnabled && !m_otaStarted && m_link->isConnected()) {
+		startOta();
+	}
+	if (m_otaStarted) {
+		// Once an update is underway this blocks until it finishes or fails,
+		// so nothing below runs during a flash. That is what we want.
+		ArduinoOTA.handle();
 	}
 
 	if (m_link->isConnected()) {

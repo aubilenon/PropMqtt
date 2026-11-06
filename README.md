@@ -172,6 +172,30 @@ A crank or detented selector wants different behavior — motion events rather
 than absolute position — and belongs in a separate device class rather than a
 mode flag on this one.
 
+## OTA updates
+
+On by default. OTA starts once the link has an IP and advertises itself over
+mDNS under the node name, so you can flash by name instead of hunting for the
+IP of one prop among a roomful:
+
+```
+arduino-cli upload -b esp32:esp32:esp32-poe -p parlor.local examples/BasicProp
+```
+
+```cpp
+node.setOtaPassword("something");   // optional
+node.setOtaEnabled(false);          // if you'd rather not
+```
+
+Before an update begins the node publishes `{"online":false,"reason":"update"}`
+to its status topic and disconnects cleanly. The LWT would fire regardless, but
+it can't distinguish a deliberate update from a crash or a pulled cable — and
+that distinction is most of what a status topic is for.
+
+Requires a two-app-partition scheme, which is the esp32 default. The example
+currently uses 81% of one partition; if that gets tight later, `min_spiffs`
+buys roughly 600KB more.
+
 ## Building
 
 ```
@@ -207,6 +231,12 @@ Xtensa.
 - Animated LED subsystem (the reason inbound payloads need room).
 - Home Assistant MQTT discovery.
 - Detented/crank AS5600 device.
+- Broker discovery by name. The core has `CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES`
+  enabled, so `setBroker("broker.local")` should resolve through the normal
+  path and retry for free inside the existing backoff loop. Worth pairing with
+  an NVS-cached IP fallback, since mDNS dies quietly on networks with
+  aggressive multicast filtering and the symptom is indistinguishable from a
+  dead broker. Deferred until the basics are proven on hardware.
 - `PubSubClient`'s reconnect blocks on the TCP handshake. Invisible on a healthy
   LAN, but with a broker down it's a multi-second stall per retry, which will
   show as stutter once animations are running. `espMqttClient` is the likely
