@@ -1,0 +1,115 @@
+#pragma once
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <PubSubClient.h>
+
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "Cooldown.h"
+#include "PropDevice.h"
+#include "PropLink.h"
+#include "PropReader.h"
+#include "PropWriter.h"
+
+/**
+ * One node per board. Owns the link, the MQTT connection, the device list, and
+ * the shared serialize/parse buffers.
+ *
+ * Topic layout, for a node named "parlor" with default base "props/parlor":
+ *
+ *      props/parlor/status        retained, {"online":true}; LWT sets false
+ *      props/parlor/info          retained, node identity and IP
+ *      props/parlor/<device>      retained, device state
+ *      props/parlor/<device>/<cmd>  commands
+ *
+ * Buffers are allocated once at begin() and shared by every device -- devices
+ * serialize one at a time inside loop(), so there is nothing to contend over.
+ * Inbound and outbound are separate because an inbound handler very commonly
+ * publishes in response, and sharing one buffer would let that clobber the
+ * message still being read.
+ */
+class PropNode {
+public:
+	typedef std::function<void(PropReader &)> Handler;
+
+private:
+	static PropNode *s_instance;
+	static void mqttTrampoline(char *topic, uint8_t *payload, unsigned int length);
+
+	const char *m_name;
+	const char *m_build;
+	std::string m_base;
+
+	PropLink *m_link;
+	PubSubClient m_mqtt;
+	const char *m_host;
+	uint16_t m_port;
+	const char *m_user;
+	const char *m_password;
+
+	std::vector<PropDevice *> m_devices;
+	std::map<std::string, Handler> m_handlers;
+
+	size_t m_capacity;
+	char *m_out;
+	JsonDocument *m_in;
+
+	Cooldown m_reconnect;
+	uint32_t m_backoffMs;
+	bool m_wasConnected;
+	bool m_begun;
+
+	std::string topicFor(const PropDevice &device, const char *subtopic) const;
+	void onMessage(const char *topic, const uint8_t *payload, unsigned int length);
+	bool tryConnect();
+	void onConnected();
+	void publishInfo();
+
+public:
+	/** `name` identifies this board on the broker and in its client id. */
+	explicit PropNode(const char *name);
+
+	// --- Configuration. All of this must happen before begin(). ---
+	void setLink(PropLink &link) { m_link = &link; }
+	void setBroker(const char *host, uint16_t port = 1883);
+	void setCredentials(const char *user, const char *password);
+	/** Defaults to "props/<name>". No trailing slash. */
+	void setBaseTopic(const char *base);
+	/**
+	 * Size of the shared payload buffers, allocated once at begin().
+	 *
+	 * Sized for the largest *inbound* message, which is usually the binding
+	 * constraint -- a multi-layer animation patch dwarfs anything a sensor
+	 * publishes. The MQTT client's own buffer must hold topic + payload +
+	 * header, and is set to match.
+	 */
+	void setPayloadCapacity(size_t bytes) { m_capacity = bytes; }
+	/** Reported in the info topic. Handy for telling two deployments apart. */
+	void setBuild(const char *build) { m_build = build; }
+
+	void add(PropDevice &device);
+
+	void begin();
+	void loop();
+
+	bool connected() { return m_mqtt.connected(); }
+	const char *name() const { return m_name; }
+	const std::string &baseTopic() const { return m_base; }
+	PropLink *link() { return m_link; }
+
+	/**
+	 * Register a command handler on an absolute topic. Devices normally use
+	 * subscribeCommand() instead.
+	 */
+	void on(const std::string &topic, Handler handler);
+
+	/** Register a handler for <base>/<device>/<command>. */
+	void subscribeCommand(PropDevice &device, const char *command, Handler handler);
+
+	// --- Used by PropDevice; not usually called directly. ---
+	PropWriter beginPublish(PropDevice &device, const char *subtopic);
+	void endPublish(PropWriter &writer, PropDevice &device, const char *subtopic, bool retained);
+};

@@ -1,0 +1,213 @@
+# PropMqtt
+
+An MQTT interface for escape room prop hardware on ESP32.
+
+The library's job is to hide hardware fussiness so that broker traffic reflects
+**meaningful changes in game state** rather than electrical noise. Debouncing,
+hysteresis, settle detection and rate limiting all happen on the prop, not in
+whatever is subscribing.
+
+Status: early. Two device types (digital input, AS5600 dial) and the core
+node/transport. Built as a focused deliverable and as a design exploration for
+a possible transport rework of libTrivium.
+
+## A sketch
+
+```cpp
+#include <PropMqtt.h>
+#include <Wire.h>
+
+EthLink ethLink;              // or WiFiLink ethLink("ssid", "password");
+PropNode node("parlor");
+AS5600 encoder;
+
+PropAS5600Dial   dial("dial", encoder, /*mounting offset*/ 37.5);
+PropDigitalInput doorSwitch("door", 4);
+PropDigitalInput drawerSwitch("drawer", 5);
+
+void setup() {
+    Serial.begin(115200);
+    Wire.begin();
+
+    node.setLink(ethLink);
+    node.setBroker("192.168.1.10");
+    node.setPayloadCapacity(512);
+
+    drawerSwitch.rename("state", "position");   // this instance only
+
+    node.add(dial);
+    node.add(doorSwitch);
+    node.add(drawerSwitch);
+    node.begin();
+}
+
+void loop() { node.loop(); }
+```
+
+The sketch is pure wiring: which pin is which device, what it's called, and how
+it's calibrated. No protocol code.
+
+## Topics
+
+For a node named `parlor`:
+
+| Topic | Retained | Payload |
+|---|---|---|
+| `props/parlor/status` | yes | `{"online":true}` — broker sets `false` via LWT |
+| `props/parlor/info` | yes | `{"name":"parlor","ip":"...","build":"..."}` |
+| `props/parlor/<device>` | yes | device state |
+| `props/parlor/<device>/<command>` | — | commands the device accepts |
+
+A device owns a topic *namespace*, not a single topic, so a device that accepts
+several different commands needs no special casing.
+
+Watch a whole prop with:
+
+```
+mosquitto_sub -h 192.168.1.10 -v -t 'props/parlor/#'
+```
+
+## Conventions
+
+**Every payload is a JSON object**, including single-field ones. `{"state":1}`
+can grow a second field without breaking any subscriber; a bare `1` cannot.
+
+**State is retained.** A subscriber that connects late — or a backend that
+restarts — immediately knows the prop's full state with no round trip. This
+replaces polling entirely.
+
+**Absent means unchanged.** Inbound messages are patches, not complete state.
+A device merges what it receives and leaves the rest alone, so the sender never
+has to know what it previously set.
+
+**One topic per thing that has a state.** A bank of switches is several
+devices, not one device publishing an array. That's the MQTT convention, it's
+what Home Assistant discovery expects, and adding a switch doesn't change the
+payload shape of the switches already there.
+
+## Design notes
+
+**Devices determine content; the library determines syntax.** A device
+describes its state by field name and never writes a brace or a quote:
+
+```cpp
+void PropAS5600Dial::writeState(PropWriter &w) {
+    w.set("angle", m_angle, 2);
+    w.set("magnet", m_magnet);
+}
+```
+
+`PropWriter` serializes incrementally into the node's shared buffer, so there's
+no field-count limit and nothing is stored per message. Overflow is tracked and
+a writer that overflowed refuses to finish — a truncated payload never reaches
+the broker, because every subscriber would fail to parse it.
+
+**Per-instance field names.** `rename()` translates on the way to and from the
+wire. Two instances of the same hardware can publish different field names
+without the device class knowing it happened, which means never forking a
+device class to satisfy somebody's existing broker schema.
+
+**Buffers are allocated once** at `begin()` and shared by all devices, which
+serialize one at a time inside `loop()`. Inbound and outbound are separate,
+because an inbound handler commonly publishes in response and sharing one
+buffer would let that clobber the message still being read.
+
+Size the capacity for the largest *inbound* message — a multi-layer animation
+patch dwarfs anything a sensor publishes. The MQTT client's buffer holds topic
++ payload + header and is set to match.
+
+**Timing is rollover-proof.** `Cooldown` re-anchors its deadline every time it
+finds it has passed, so a gate that sits idle for months still works. The usual
+store-a-deadline-and-only-update-it-on-an-event pattern latches shut after 24.85
+days (2^31 ms) of inactivity and stays shut for another 24.85 days. See
+`src/Cooldown.h`.
+
+**Devices run during an outage.** Debouncing and hysteresis stay accurate while
+the broker is unreachable, so the state published on reconnect is current rather
+than stale.
+
+## Devices
+
+### `PropDigitalInput`
+
+A single debounced input. Publishes `{"state":0|1}`.
+
+```cpp
+PropDigitalInput sw("door", /*pin*/ 4,
+                    PropDigitalInput::PullUpInverted,  // closed-to-ground is 1
+                    /*debounceMs*/ 25);
+```
+
+### `PropAS5600Dial`
+
+An AS5600 magnetic encoder as an absolute dial — the game cares where it points,
+not how it got there. Publishes `{"angle":123.45,"magnet":"ok"}`.
+
+```cpp
+PropAS5600Dial dial("dial", encoder,
+                    /*offsetDegrees*/  37.5,   // software offset, no OTP burn
+                    /*deadbandDegrees*/ 1.5,
+                    /*minIntervalMs*/   50,
+                    /*settleMs*/        150);
+dial.setReversed(true);   // if the magnet got glued on backwards
+```
+
+Three behaviors keep the broker quiet without losing accuracy:
+
+- **deadband** — publish only when the angle moves this far from the last
+  *published* value, so AS5600 LSB jitter doesn't generate traffic forever.
+- **rate limit** — a floor on the interval between publishes, so spinning the
+  dial fast doesn't flood the broker.
+- **settle** — after motion stops, publish the resting angle unconditionally,
+  ignoring the deadband. Without this the broker's idea of the dial can sit
+  permanently up to one deadband off: you stop just inside the threshold and the
+  error is never corrected. For a dial puzzle the resting value is the one that
+  matters.
+
+`magnet` reports `ok`, `weak`, or `absent`, polled every two seconds. A dial
+whose magnet has drifted out of range is a real failure mode, and this turns a
+baffling intermittent into something diagnosable.
+
+A crank or detented selector wants different behavior — motion events rather
+than absolute position — and belongs in a separate device class rather than a
+mode flag on this one.
+
+## Building
+
+```
+arduino-cli lib install PubSubClient
+arduino-cli lib install ArduinoJson
+arduino-cli lib install AS5600
+arduino-cli compile -b esp32:esp32:esp32-poe examples/BasicProp
+```
+
+Symlink the repo into your sketchbook so arduino-cli finds it:
+
+```
+ln -s ~/code/PropMqtt ~/Documents/Arduino/libraries/PropMqtt
+```
+
+## Tests
+
+`test/run.sh` compiles the pure-logic pieces for the host and runs them. It
+exists because the rollover behavior is otherwise untestable in a human
+timeframe — `test/Arduino.h` provides a fake, settable `millis()`, so the tests
+walk 60 simulated days in about a millisecond.
+
+```
+test/run.sh
+```
+
+This is separate from the firmware build, which is plain arduino-cli. It also
+catches portability bugs, since `int32_t` is `int` on the host and `long` on
+Xtensa.
+
+## Not done yet
+
+- Animated LED subsystem (the reason inbound payloads need room).
+- Home Assistant MQTT discovery.
+- Detented/crank AS5600 device.
+- `PubSubClient`'s reconnect blocks on the TCP handshake. Invisible on a healthy
+  LAN, but with a broker down it's a multi-second stall per retry, which will
+  show as stutter once animations are running. `espMqttClient` is the likely
+  replacement; the writer/reader split means that's a one-file change.
