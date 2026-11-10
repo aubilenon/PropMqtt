@@ -1,9 +1,11 @@
 #include "PropAS5600Dial.h"
 
-// Readings closer together than this count as "not moving" for settle
-// detection. Roughly one AS5600 LSB (360/4096 = 0.088 degrees).
-static const float MotionEpsilon = 0.15f;
 static const uint32_t HealthIntervalMs = 2000;
+
+// AS5600 STATUS register bits.
+static const uint8_t StatusMagnetHigh = 0x08;    // MH: magnet too strong (too close)
+static const uint8_t StatusMagnetLow = 0x10;     // ML: magnet too weak (too far)
+static const uint8_t StatusMagnetDetect = 0x20;  // MD
 
 /** a - b, wrapped into (-180, 180], so crossing zero is a small delta. */
 static float angleDelta(float a, float b) {
@@ -12,18 +14,21 @@ static float angleDelta(float a, float b) {
 
 PropAS5600Dial::PropAS5600Dial(const char *path, AS5600 &encoder, float offsetDegrees,
                                float deadbandDegrees, uint16_t minIntervalMs,
-                               uint16_t settleMs)
+                               uint16_t settleMs, float noiseDegrees)
 	: PropDevice(path),
 	  m_encoder(encoder),
 	  m_offsetDegrees(offsetDegrees),
 	  m_deadband(deadbandDegrees),
 	  m_minIntervalMs(minIntervalMs),
 	  m_settleMs(settleMs),
+	  m_noise(noiseDegrees),
 	  m_reversed(false),
 	  m_angle(0.0f),
 	  m_published(0.0f),
 	  m_moving(false),
-	  m_magnet("unknown") {}
+	  m_hasPublished(false),
+	  m_magnet("unknown"),
+	  m_magnetPending("unknown") {}
 
 void PropAS5600Dial::begin() {
 	m_encoder.begin();
@@ -35,34 +40,52 @@ void PropAS5600Dial::begin() {
 	m_rateGate.begin();
 	m_healthGate.begin();
 	refreshHealth();
+	m_magnet = m_magnetPending;  // adopt the first reading without hysteresis
 
 	m_angle = m_encoder.readAngle() * AS5600_RAW_TO_DEGREES;
 	m_published = m_angle;
-	Serial.printf("[%s] dial at %.1f degrees, magnet %s\n", path(), m_angle, m_magnet);
+	Serial.printf("[%s] dial at %.2f degrees, magnet %s\n", path(), m_angle, m_magnet);
+}
+
+const char *PropAS5600Dial::magnetLabel(uint8_t status) {
+	// ML and MH are the actionable diagnoses, so they win over MD: a magnet
+	// that is present but too far sets ML and clears MD, and reporting that as
+	// "absent" sends you looking for a wiring fault instead of a spacer.
+	if (status & StatusMagnetLow) {
+		return "weak";
+	}
+	if (status & StatusMagnetHigh) {
+		return "strong";
+	}
+	if (status & StatusMagnetDetect) {
+		return "ok";
+	}
+	return "absent";
 }
 
 void PropAS5600Dial::refreshHealth() {
-	if (!m_encoder.detectMagnet()) {
-		m_magnet = "absent";
-	} else if (m_encoder.magnetTooWeak()) {
-		m_magnet = "weak";
-	} else {
-		m_magnet = "ok";
-	}
+	// One I2C read. The library's magnetDetected()/magnetTooWeak()/
+	// magnetTooStrong() each re-read STATUS, which would be three.
+	m_magnetPending = magnetLabel(m_encoder.readStatus());
 }
 
 void PropAS5600Dial::loop() {
-	// Unconditional so the gates' anchors stay fresh regardless of activity.
+	// Called unconditionally so the gates' anchors stay fresh regardless of
+	// whether anyone ever turns the dial.
 	bool rateReady = m_rateGate.ready();
 	bool settled = m_settle.fired();
 	bool healthReady = m_healthGate.ready();
 
 	if (healthReady) {
-		const char *was = m_magnet;
+		const char *previous = m_magnetPending;
 		refreshHealth();
 		m_healthGate.start(HealthIntervalMs);
-		if (was != m_magnet) {
-			Serial.printf("[%s] magnet %s -> %s\n", path(), was, m_magnet);
+		// Two agreeing polls before believing a change, so a magnet sitting
+		// right on the ML threshold does not oscillate the status -- and with
+		// it the payload -- every two seconds.
+		if (m_magnetPending == previous && m_magnetPending != m_magnet) {
+			Serial.printf("[%s] magnet %s -> %s\n", path(), m_magnet, m_magnetPending);
+			m_magnet = m_magnetPending;
 			publishAngle();
 			return;
 		}
@@ -70,20 +93,25 @@ void PropAS5600Dial::loop() {
 
 	float angle = m_encoder.readAngle() * AS5600_RAW_TO_DEGREES;
 
-	// Any change at all re-arms the settle timer. This tracks motion, not
-	// publish-worthiness, so it uses the raw reading rather than the deadband.
-	if (fabsf(angleDelta(angle, m_angle)) > MotionEpsilon) {
+	// Motion is measured against the tracked angle rather than the previous
+	// reading, so a slow turn still accumulates past the noise floor instead
+	// of being filtered out one small step at a time.
+	if (fabsf(angleDelta(angle, m_angle)) > m_noise) {
 		m_angle = angle;
 		m_moving = true;
 		m_settle.arm(m_settleMs);
 	}
 
 	// Motion has stopped: publish the resting value even if it is inside the
-	// deadband, so the broker ends up with the true final position.
+	// deadband -- but only if it actually differs from what was last sent.
+	// Without that check, jitter that trips the motion threshold republishes
+	// an identical angle on every settle.
 	if (settled && m_moving) {
 		m_moving = false;
-		publishAngle();
-		return;
+		if (!m_hasPublished || fabsf(angleDelta(m_angle, m_published)) > m_noise) {
+			publishAngle();
+			return;
+		}
 	}
 
 	if (rateReady && fabsf(angleDelta(m_angle, m_published)) >= m_deadband) {
@@ -93,6 +121,7 @@ void PropAS5600Dial::loop() {
 
 void PropAS5600Dial::publishAngle() {
 	m_published = m_angle;
+	m_hasPublished = true;
 	m_rateGate.start(m_minIntervalMs);
 	publishState();
 }

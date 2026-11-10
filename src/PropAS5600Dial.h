@@ -20,11 +20,20 @@
  *               traffic forever while the dial sits still.
  *   rate limit  A floor on the interval between publishes, so spinning the
  *               dial fast does not flood the broker.
- *   settle      After motion stops, publish the resting angle unconditionally,
- *               ignoring the deadband. Without this the broker's idea of the
- *               dial can sit permanently up to one deadband off: you stop just
- *               inside the threshold and the error never gets corrected. For a
- *               dial puzzle the resting value is the one that matters.
+ *   settle      After motion stops, publish the resting angle, ignoring the
+ *               deadband. Without this the broker's idea of the dial can sit
+ *               permanently up to one deadband off: you stop just inside the
+ *               threshold and the error never gets corrected. For a dial
+ *               puzzle the resting value is the one that matters.
+ *   noise       How much a reading can wander while the dial is physically
+ *               still. Readings within this of the tracked angle are not
+ *               motion, and a settled angle within this of the last published
+ *               value is not worth republishing.
+ *
+ * That last one earns its keep: an AS5600 at rest wanders a couple of LSB
+ * (~0.09 degrees each), more with a distant magnet. Set the noise floor below
+ * that and the jitter reads as motion, which arms the settle timer, which
+ * publishes the same angle over and over.
  *
  * Publishes {"angle":123.4,"magnet":"ok"} retained.
  */
@@ -34,18 +43,23 @@ class PropAS5600Dial : public PropDevice {
 	float m_deadband;
 	uint16_t m_minIntervalMs;
 	uint16_t m_settleMs;
+	float m_noise;
 
 	bool m_reversed;
-	float m_angle;      // most recent reading
+	float m_angle;      // tracked angle, updated only on real motion
 	float m_published;  // last value sent
 	bool m_moving;
+	bool m_hasPublished;
 	Cooldown m_rateGate;
 	OneShot m_settle;
 	Cooldown m_healthGate;
 	const char *m_magnet;
+	const char *m_magnetPending;
 
 	void publishAngle();
 	void refreshHealth();
+	/** Decode a STATUS register byte into one of the magnet labels. */
+	static const char *magnetLabel(uint8_t status);
 
 public:
 	/**
@@ -54,7 +68,7 @@ public:
 	 */
 	PropAS5600Dial(const char *path, AS5600 &encoder, float offsetDegrees = 0.0f,
 	               float deadbandDegrees = 1.5f, uint16_t minIntervalMs = 50,
-	               uint16_t settleMs = 150);
+	               uint16_t settleMs = 150, float noiseDegrees = 0.45f);
 
 	/** Call Wire.begin() in the sketch first; this sets up the encoder. */
 	virtual void begin();
