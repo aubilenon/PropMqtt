@@ -187,7 +187,15 @@ without putting noise on the broker.
 ### `PropAS5600Dial`
 
 An AS5600 magnetic encoder as an absolute dial — the game cares where it points,
-not how it got there. Publishes `{"angle":123.45,"magnet":"ok"}`.
+not how it got there. Publishes
+`{"angle":123.45,"raw_value":1404,"raw_range":4096,"magnet":"ok"}`.
+
+`raw_value` is the same position as `angle`, as an integer out of `raw_range`,
+so `raw_value / raw_range * 360 == angle`. It's the AS5600's native 12-bit
+count *after* zero-point calibration, so `raw_value` 0 is wherever you set
+`zeroAtDegrees`. Consumers that would rather work in integers can ignore
+`angle` entirely — and `rename()` can drop either name onto whatever the
+subscriber already expects.
 
 ```cpp
 PropAS5600Dial dial("dial", encoder,

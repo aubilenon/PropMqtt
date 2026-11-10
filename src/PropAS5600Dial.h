@@ -35,7 +35,14 @@
  * that and the jitter reads as motion, which arms the settle timer, which
  * publishes the same angle over and over.
  *
- * Publishes {"angle":123.4,"magnet":"ok"} retained.
+ * Publishes {"angle":123.4,"raw_value":1404,"raw_range":4096,"magnet":"ok"}
+ * retained.
+ *
+ * `raw_value` is the same position as `angle`, as an integer out of
+ * `raw_range` -- so raw_value / raw_range * 360 == angle. It is the AS5600's
+ * native 12-bit reading *after* the zero-point calibration has been applied,
+ * so raw_value 0 is wherever you set zeroAtDegrees. Consumers that would
+ * rather work in integers than floats can ignore `angle` entirely.
  */
 class PropAS5600Dial : public PropDevice {
 	AS5600 &m_encoder;
@@ -47,6 +54,7 @@ class PropAS5600Dial : public PropDevice {
 
 	bool m_reversed;
 	float m_angle;      // tracked angle, updated only on real motion
+	uint16_t m_raw;     // the reading m_angle was derived from
 	float m_published;  // last value sent
 	bool m_moving;
 	bool m_hasPublished;

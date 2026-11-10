@@ -2,6 +2,10 @@
 
 static const uint32_t HealthIntervalMs = 2000;
 
+// The AS5600 is a 12-bit absolute encoder, so a full turn is 4096 counts.
+// Reported alongside the value so a consumer never has to hardcode it.
+static const int32_t RawRange = 4096;
+
 // AS5600 STATUS register bits.
 static const uint8_t StatusMagnetHigh = 0x08;    // MH: magnet too strong (too close)
 static const uint8_t StatusMagnetLow = 0x10;     // ML: magnet too weak (too far)
@@ -24,6 +28,7 @@ PropAS5600Dial::PropAS5600Dial(const char *path, AS5600 &encoder, float zeroAtDe
 	  m_noise(noiseDegrees),
 	  m_reversed(false),
 	  m_angle(0.0f),
+	  m_raw(0),
 	  m_published(0.0f),
 	  m_moving(false),
 	  m_hasPublished(false),
@@ -45,9 +50,11 @@ void PropAS5600Dial::begin() {
 	refreshHealth();
 	m_magnet = m_magnetPending;  // adopt the first reading without hysteresis
 
-	m_angle = m_encoder.readAngle() * AS5600_RAW_TO_DEGREES;
+	m_raw = m_encoder.readAngle();
+	m_angle = m_raw * AS5600_RAW_TO_DEGREES;
 	m_published = m_angle;
-	Serial.printf("[%s] dial at %.2f degrees, magnet %s\n", path(), m_angle, m_magnet);
+	Serial.printf("[%s] dial at %.2f degrees (%u/%ld), magnet %s\n", path(), m_angle, m_raw,
+	              (long)RawRange, m_magnet);
 }
 
 const char *PropAS5600Dial::magnetLabel(uint8_t status) {
@@ -94,13 +101,15 @@ void PropAS5600Dial::loop() {
 		}
 	}
 
-	float angle = m_encoder.readAngle() * AS5600_RAW_TO_DEGREES;
+	uint16_t raw = m_encoder.readAngle();
+	float angle = raw * AS5600_RAW_TO_DEGREES;
 
 	// Motion is measured against the tracked angle rather than the previous
 	// reading, so a slow turn still accumulates past the noise floor instead
 	// of being filtered out one small step at a time.
 	if (fabsf(angleDelta(angle, m_angle)) > m_noise) {
 		m_angle = angle;
+		m_raw = raw;  // kept in step with m_angle, not re-read at publish time
 		m_moving = true;
 		m_settle.arm(m_settleMs);
 	}
@@ -131,5 +140,7 @@ void PropAS5600Dial::publishAngle() {
 
 void PropAS5600Dial::writeState(PropWriter &writer) {
 	writer.set("angle", m_angle, 2);
+	writer.set("raw_value", (int32_t)m_raw);
+	writer.set("raw_range", RawRange);
 	writer.set("magnet", m_magnet);
 }
