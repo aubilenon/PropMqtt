@@ -1,0 +1,94 @@
+#include "PropLedSegment.h"
+
+#include <FastLED.h>
+
+#include "PropNode.h"
+
+/** Parse "#rrggbb" or "rrggbb". Returns false if it isn't six hex digits. */
+static bool parseHexColor(const char *s, uint8_t &r, uint8_t &g, uint8_t &b) {
+	if (!s) {
+		return false;
+	}
+	if (*s == '#') {
+		s++;
+	}
+	if (strlen(s) != 6) {
+		return false;
+	}
+	for (int i = 0; i < 6; i++) {
+		if (!isxdigit((unsigned char)s[i])) {
+			return false;
+		}
+	}
+	long value = strtol(s, nullptr, 16);
+	r = (value >> 16) & 0xFF;
+	g = (value >> 8) & 0xFF;
+	b = value & 0xFF;
+	return true;
+}
+
+PropLedSegment::PropLedSegment(const char *path, CRGB *leds, uint16_t count)
+	: PropDevice(path), m_leds(leds), m_count(count), m_r(0), m_g(0), m_b(0), m_dirty(false) {}
+
+void PropLedSegment::begin() {
+	// A rainbow at boot, as BrainiumFastLeds does: it proves the data line,
+	// the pixel order and the segment bounds before any message arrives. The
+	// first command overwrites it.
+	fill_rainbow(m_leds, m_count, 0, m_count ? 255 / m_count : 0);
+	m_dirty = true;
+	Serial.printf("[%s] %u leds\n", path(), m_count);
+}
+
+void PropLedSegment::subscribe() {
+	if (!node()) {
+		return;
+	}
+	node()->subscribeCommand(*this, "set", [this](PropReader &r) {
+		uint8_t red = m_r, green = m_g, blue = m_b;
+		const char *hex = r.getString("color", nullptr);
+		if (hex) {
+			if (!parseHexColor(hex, red, green, blue)) {
+				Serial.printf("[%s] bad color \"%s\"\n", path(), hex);
+				return;
+			}
+		} else {
+			// Absent means unchanged, so a message can nudge one channel.
+			red = (uint8_t)constrain(r.getInt("r", red), 0, 255);
+			green = (uint8_t)constrain(r.getInt("g", green), 0, 255);
+			blue = (uint8_t)constrain(r.getInt("b", blue), 0, 255);
+		}
+		setColor(red, green, blue);
+	});
+}
+
+void PropLedSegment::setColor(uint8_t r, uint8_t g, uint8_t b) {
+	m_r = r;
+	m_g = g;
+	m_b = b;
+	applyColor();
+	m_dirty = true;
+	publishState();
+}
+
+void PropLedSegment::applyColor() {
+	CRGB colour(m_r, m_g, m_b);
+	for (uint16_t i = 0; i < m_count; i++) {
+		m_leds[i] = colour;
+	}
+}
+
+void PropLedSegment::loop() {
+	// show() is deferred to loop() rather than done in the message handler, so
+	// several segments changed by messages in the same batch cost one pass of
+	// the strip each rather than blocking inside the MQTT callback.
+	if (m_dirty) {
+		m_dirty = false;
+		FastLED.show();
+	}
+}
+
+void PropLedSegment::writeState(PropWriter &writer) {
+	writer.set("r", (int32_t)m_r);
+	writer.set("g", (int32_t)m_g);
+	writer.set("b", (int32_t)m_b);
+}

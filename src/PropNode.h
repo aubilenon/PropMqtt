@@ -50,8 +50,15 @@ private:
 	const char *m_user;
 	const char *m_password;
 
+	// A handler plus the rename table of the device that registered it, so
+	// inbound field names are translated the same way outbound ones are.
+	struct HandlerEntry {
+		Handler handler;
+		const PropRename *rename;
+	};
+
 	std::vector<PropDevice *> m_devices;
-	std::map<std::string, Handler> m_handlers;
+	std::map<std::string, HandlerEntry> m_handlers;
 
 	size_t m_capacity;
 	char *m_out;
@@ -124,7 +131,7 @@ public:
 	 * Register a command handler on an absolute topic. Devices normally use
 	 * subscribeCommand() instead.
 	 */
-	void on(const std::string &topic, Handler handler);
+	void on(const std::string &topic, Handler handler, const PropRename *rename = nullptr);
 
 	/** Register a handler for <base>/<device>/<command>. */
 	void subscribeCommand(PropDevice &device, const char *command, Handler handler);

@@ -67,8 +67,8 @@ std::string PropNode::topicFor(const PropDevice &device, const char *subtopic) c
 	return topic;
 }
 
-void PropNode::on(const std::string &topic, Handler handler) {
-	m_handlers[topic] = handler;
+void PropNode::on(const std::string &topic, Handler handler, const PropRename *rename) {
+	m_handlers[topic] = HandlerEntry{handler, rename};
 	if (m_mqtt.connected()) {
 		m_mqtt.subscribe(topic.c_str());
 	}
@@ -76,7 +76,7 @@ void PropNode::on(const std::string &topic, Handler handler) {
 }
 
 void PropNode::subscribeCommand(PropDevice &device, const char *command, Handler handler) {
-	on(topicFor(device, command), handler);
+	on(topicFor(device, command), handler, &device.rename());
 }
 
 void PropNode::begin() {
@@ -283,8 +283,8 @@ void PropNode::onMessage(const char *topic, const uint8_t *payload, unsigned int
 		return;
 	}
 
-	PropReader reader(m_in->as<JsonVariantConst>(), nullptr);
-	it->second(reader);
+	PropReader reader(m_in->as<JsonVariantConst>(), it->second.rename);
+	it->second.handler(reader);
 	m_in->clear();
 }
 
