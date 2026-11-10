@@ -20,19 +20,27 @@ struct CRGB;
  * The sketch owns FastLED setup (FastLED.addLeds<...>()); this class owns the
  * pixels in its range and calls FastLED.show() when they change.
  *
- * Commands, on <base>/<path>/set -- either form works:
+ * Commands arrive on the segment's own topic -- "seg1", not "seg1/set" --
+ * since an output publishes no state for them to collide with. Three forms:
  *
  *      {"r":255,"g":128,"b":0}
  *      {"color":"#ff8000"}
+ *      {"color":16744192}
  *
- * Publishes {"r":255,"g":128,"b":0} retained, so the strip's current state
- * survives a backend restart and a reconnecting prop can be told what it was.
+ * Absent fields mean unchanged, so {"g":128} nudges one channel.
+ *
+ * State publishing is off by default: whatever commands the strip already
+ * knows what colour it set. setStatePublishing(true) turns it on if you want
+ * the broker to retain it -- but note the device subscribes to that same
+ * topic, so it will then hear its own echo once (harmlessly, since repeating
+ * a colour is a no-op).
  */
 class PropLedSegment : public PropDevice {
 	CRGB *m_leds;
 	uint16_t m_count;
 	uint8_t m_r, m_g, m_b;
 	bool m_dirty;
+	bool m_applied;  // false until the first colour command lands
 
 	void applyColor();
 

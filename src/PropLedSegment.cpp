@@ -28,7 +28,14 @@ static bool parseHexColor(const char *s, uint8_t &r, uint8_t &g, uint8_t &b) {
 }
 
 PropLedSegment::PropLedSegment(const char *path, CRGB *leds, uint16_t count)
-	: PropDevice(path), m_leds(leds), m_count(count), m_r(0), m_g(0), m_b(0), m_dirty(false) {
+	: PropDevice(path),
+	  m_leds(leds),
+	  m_count(count),
+	  m_r(0),
+	  m_g(0),
+	  m_b(0),
+	  m_dirty(false),
+	  m_applied(false) {
 	// An output's state is whatever its controller last sent, so echoing it
 	// back is noise. Turn it on with setStatePublishing(true) if you want the
 	// broker to retain the strip's colour across a backend restart.
@@ -48,7 +55,12 @@ void PropLedSegment::subscribe() {
 	if (!node()) {
 		return;
 	}
-	node()->subscribeCommand(*this, "set", [this](PropReader &r) {
+	// Commands arrive on the device's own topic, not a "/set" subtopic. That
+	// is safe here only because an output does not publish state: a device
+	// that both published to and subscribed to one topic would hear its own
+	// echo. setColor() ignores a no-op change, so even if state publishing is
+	// switched on the echo dies after one round trip instead of looping.
+	node()->subscribeCommand(*this, nullptr, [this](PropReader &r) {
 		uint8_t red = m_r, green = m_g, blue = m_b;
 		if (r.has("color")) {
 			// "color" takes either a string ("#ff8000" / "ff8000") or a plain
@@ -81,9 +93,16 @@ void PropLedSegment::subscribe() {
 }
 
 void PropLedSegment::setColor(uint8_t r, uint8_t g, uint8_t b) {
+	// The first call always applies, because until then the strip is showing
+	// the boot rainbow rather than m_r/m_g/m_b -- so an opening command of
+	// black has real work to do.
+	if (m_applied && r == m_r && g == m_g && b == m_b) {
+		return;
+	}
 	m_r = r;
 	m_g = g;
 	m_b = b;
+	m_applied = true;
 	applyColor();
 	m_dirty = true;
 	publishState();
