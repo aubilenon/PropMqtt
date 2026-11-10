@@ -12,12 +12,12 @@ static float angleDelta(float a, float b) {
 	return fmodf(a - b + 540.0f, 360.0f) - 180.0f;
 }
 
-PropAS5600Dial::PropAS5600Dial(const char *path, AS5600 &encoder, float offsetDegrees,
+PropAS5600Dial::PropAS5600Dial(const char *path, AS5600 &encoder, float zeroAtDegrees,
                                float deadbandDegrees, uint16_t minIntervalMs,
                                uint16_t settleMs, float noiseDegrees)
 	: PropDevice(path),
 	  m_encoder(encoder),
-	  m_offsetDegrees(offsetDegrees),
+	  m_zeroAt(zeroAtDegrees),
 	  m_deadband(deadbandDegrees),
 	  m_minIntervalMs(minIntervalMs),
 	  m_settleMs(settleMs),
@@ -33,8 +33,11 @@ PropAS5600Dial::PropAS5600Dial(const char *path, AS5600 &encoder, float offsetDe
 void PropAS5600Dial::begin() {
 	m_encoder.begin();
 	m_encoder.setDirection(m_reversed ? AS5600_COUNTERCLOCK_WISE : AS5600_CLOCK_WISE);
-	if (m_offsetDegrees != 0.0f) {
-		m_encoder.setOffset(m_offsetDegrees);
+	// setOffset() *adds* to the raw reading, so to make m_zeroAt report as zero
+	// the hardware offset is its negation. The library normalizes negatives
+	// into 0..4095 itself.
+	if (m_zeroAt != 0.0f) {
+		m_encoder.setOffset(-m_zeroAt);
 	}
 
 	m_rateGate.begin();

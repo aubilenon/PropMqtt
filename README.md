@@ -21,7 +21,7 @@ EthLink ethLink;              // or WiFiLink ethLink("ssid", "password");
 PropNode node("parlor");
 AS5600 encoder;
 
-PropAS5600Dial   dial("dial", encoder, /*mounting offset*/ 37.5);
+PropAS5600Dial   dial("dial", encoder, /*zero at*/ 292.15);
 PropDigitalInput doorSwitch("door", 4);
 PropDigitalInput drawerSwitch("drawer", 5);
 
@@ -191,7 +191,7 @@ not how it got there. Publishes `{"angle":123.45,"magnet":"ok"}`.
 
 ```cpp
 PropAS5600Dial dial("dial", encoder,
-                    /*offsetDegrees*/  37.5,   // software offset, no OTP burn
+                    /*zeroAtDegrees*/  292.15, // reading to call zero
                     /*deadbandDegrees*/ 1.5,
                     /*minIntervalMs*/   50,
                     /*settleMs*/        150);
@@ -277,6 +277,14 @@ Xtensa.
 - Animated LED subsystem (the reason inbound payloads need room).
 - Home Assistant MQTT discovery.
 - Detented/crank AS5600 device.
+- **Calibration workflow.** Two wants, in order of appetite:
+  1. A calibrate mode, entered by holding the board's button at boot, that
+     prints raw readings so a dial can be re-zeroed with a single flash instead
+     of flash-read-edit-reflash.
+  2. Calibration over serial, persisted to NVS. The real motivation: two
+     physical instances of the same prop will never have the magnet glued on
+     identically, and they should still run the same binary. Today the zero
+     point is a compile-time constant, which forces per-instance firmware.
 - Broker discovery by name. The core has `CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES`
   enabled, so `setBroker("broker.local")` should resolve through the normal
   path and retry for free inside the existing backoff loop. Worth pairing with

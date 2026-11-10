@@ -39,7 +39,7 @@
  */
 class PropAS5600Dial : public PropDevice {
 	AS5600 &m_encoder;
-	float m_offsetDegrees;
+	float m_zeroAt;
 	float m_deadband;
 	uint16_t m_minIntervalMs;
 	uint16_t m_settleMs;
@@ -63,10 +63,13 @@ class PropAS5600Dial : public PropDevice {
 
 public:
 	/**
-	 * `offsetDegrees` is applied in software by the AS5600 library (no OTP
-	 * burn) and should be in the range 0..360.
+	 * `zeroAtDegrees` is the *reading you want to call zero* -- mount the
+	 * magnet, note what the dial reports at its zero position, and pass that
+	 * number. The sign flip needed to turn it into a hardware offset happens
+	 * internally. Applied in software by the AS5600 library, so there is no
+	 * OTP burn and no risk of a permanent mistake.
 	 */
-	PropAS5600Dial(const char *path, AS5600 &encoder, float offsetDegrees = 0.0f,
+	PropAS5600Dial(const char *path, AS5600 &encoder, float zeroAtDegrees = 0.0f,
 	               float deadbandDegrees = 1.5f, uint16_t minIntervalMs = 50,
 	               uint16_t settleMs = 150, float noiseDegrees = 0.45f);
 
