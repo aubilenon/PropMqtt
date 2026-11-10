@@ -28,7 +28,12 @@ static bool parseHexColor(const char *s, uint8_t &r, uint8_t &g, uint8_t &b) {
 }
 
 PropLedSegment::PropLedSegment(const char *path, CRGB *leds, uint16_t count)
-	: PropDevice(path), m_leds(leds), m_count(count), m_r(0), m_g(0), m_b(0), m_dirty(false) {}
+	: PropDevice(path), m_leds(leds), m_count(count), m_r(0), m_g(0), m_b(0), m_dirty(false) {
+	// An output's state is whatever its controller last sent, so echoing it
+	// back is noise. Turn it on with setStatePublishing(true) if you want the
+	// broker to retain the strip's colour across a backend restart.
+	setStatePublishing(false);
+}
 
 void PropLedSegment::begin() {
 	// A rainbow at boot, as BrainiumFastLeds does: it proves the data line,

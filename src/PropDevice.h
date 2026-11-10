@@ -26,6 +26,7 @@ class PropDevice {
 	const char *m_path;
 	PropRename m_rename;
 	PropNode *m_node;
+	bool m_publishesState;
 	// Which sub-topic the in-flight beginPublish() is targeting. A device
 	// publishes one message at a time, so a single slot is enough.
 	const char *m_pending;
@@ -42,7 +43,7 @@ protected:
 
 public:
 	explicit PropDevice(const char *path)
-		: m_path(path), m_node(nullptr), m_pending(nullptr) {}
+		: m_path(path), m_node(nullptr), m_publishesState(true), m_pending(nullptr) {}
 	virtual ~PropDevice() {}
 
 	const char *path() const { return m_path; }
@@ -74,6 +75,16 @@ public:
 	 * topic simply does not exist until it has real state.
 	 */
 	virtual bool hasState() const { return true; }
+
+	/**
+	 * Whether this device publishes a retained state topic at all.
+	 *
+	 * On for inputs, where the broker holding current state is the point. Off
+	 * by default for outputs, where whatever commands the device already knows
+	 * what it set and an echo is just traffic.
+	 */
+	void setStatePublishing(bool enabled) { m_publishesState = enabled; }
+	bool publishesState() const { return m_publishesState; }
 
 	/** Publish the retained state topic now. Does nothing if !hasState(). */
 	void publishState();

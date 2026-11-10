@@ -22,7 +22,7 @@ void PropDevice::endPublish(PropWriter &writer, bool retained) {
 }
 
 void PropDevice::publishState() {
-	if (!hasState()) {
+	if (!m_publishesState || !hasState()) {
 		return;
 	}
 	PropWriter writer = beginPublish(nullptr);
