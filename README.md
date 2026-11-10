@@ -49,14 +49,23 @@ it's calibrated. No protocol code.
 
 ## Topics
 
+Two prefixes, because they have different audiences. **Device** topics are what
+game logic talks to, and sit at the root by default — addressing a button
+shouldn't require knowing which board it's wired to. **Node** topics are for
+talking to the board itself, and are namespaced by node name so two boards
+never clobber each other's status or LWT.
+
 For a node named `parlor`:
 
 | Topic | Retained | Payload |
 |---|---|---|
-| `props/parlor/status` | yes | `{"online":true}` — broker sets `false` via LWT |
-| `props/parlor/info` | yes | `{"name":"parlor","ip":"...","build":"..."}` |
-| `props/parlor/<device>` | yes | device state |
-| `props/parlor/<device>/<command>` | — | commands the device accepts |
+| `<device>` | yes | device state |
+| `<device>/<command>` | — | commands the device accepts |
+| `parlor/status` | yes | `{"online":true}` — broker sets `false` via LWT |
+| `parlor/info` | yes | `{"name":"parlor","ip":"...","build":"..."}` |
+
+Both are settable: `setBaseTopic("wall")` puts devices under `wall/`, and
+`setNodeBaseTopic(...)` moves the board-level topics.
 
 A device owns a topic *namespace*, not a single topic, so a device that accepts
 several different commands needs no special casing.
@@ -64,7 +73,7 @@ several different commands needs no special casing.
 Watch a whole prop with:
 
 ```
-mosquitto_sub -h 192.168.1.10 -v -t 'props/parlor/#'
+mosquitto_sub -h 192.168.1.10 -v -t '#'
 ```
 
 ## Conventions

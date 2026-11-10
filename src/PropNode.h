@@ -41,7 +41,8 @@ private:
 
 	const char *m_name;
 	const char *m_build;
-	std::string m_base;
+	std::string m_base;      // device topics; empty by default
+	std::string m_nodeBase;  // status, info, node-level commands
 
 	PropLink *m_link;
 	PubSubClient m_mqtt;
@@ -91,8 +92,22 @@ public:
 	void setLink(PropLink &link) { m_link = &link; }
 	void setBroker(const char *host, uint16_t port = 1883);
 	void setCredentials(const char *user, const char *password);
-	/** Defaults to "props/<name>". No trailing slash. */
+	/**
+	 * Prefix for *device* topics -- the things game logic talks to. Empty by
+	 * default, so devices sit at the root: "rope-1", "seg1", "seg1/set".
+	 * Talking to a button or an LED shouldn't require knowing which board it
+	 * happens to be wired to.
+	 */
 	void setBaseTopic(const char *base);
+
+	/**
+	 * Prefix for *node* topics -- status, info, and node-level commands.
+	 * Defaults to the node name, so board-level things stay distinct between
+	 * boards even when their devices share a flat namespace:
+	 *
+	 *     Esp32-Wall/status     Esp32-Wall/info
+	 */
+	void setNodeBaseTopic(const char *base);
 	/**
 	 * Size of the shared payload buffers, allocated once at begin().
 	 *

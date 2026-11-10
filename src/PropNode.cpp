@@ -25,7 +25,10 @@ PropNode::PropNode(const char *name)
 	  m_otaEnabled(true),
 	  m_otaStarted(false),
 	  m_otaPassword(nullptr) {
-	m_base = std::string("props/") + name;
+	// Devices sit at the root by default; board-level topics are namespaced by
+	// node name so two boards never clobber each other's status or LWT.
+	m_base = "";
+	m_nodeBase = name ? name : "";
 	s_instance = this;
 }
 
@@ -39,14 +42,19 @@ void PropNode::setCredentials(const char *user, const char *password) {
 	m_password = password;
 }
 
-void PropNode::setBaseTopic(const char *base) {
-	m_base = base ? base : "";
-	while (!m_base.empty() && m_base.back() == '/') {
-		m_base.pop_back();
+/** Strip leading and trailing slashes so joins can't produce "//" or "/x". */
+static std::string normalizeBase(const char *base) {
+	std::string s = base ? base : "";
+	while (!s.empty() && s.back() == '/') {
+		s.pop_back();
 	}
-	size_t start = m_base.find_first_not_of('/');
-	m_base = (start == std::string::npos) ? "" : m_base.substr(start);
+	size_t start = s.find_first_not_of('/');
+	return (start == std::string::npos) ? "" : s.substr(start);
 }
+
+void PropNode::setBaseTopic(const char *base) { m_base = normalizeBase(base); }
+
+void PropNode::setNodeBaseTopic(const char *base) { m_nodeBase = normalizeBase(base); }
 
 /** Append one topic level, never producing a leading, doubled or trailing '/'. */
 static void appendLevel(std::string &topic, const char *part) {
@@ -66,7 +74,7 @@ static void appendLevel(std::string &topic, const char *part) {
 }
 
 std::string PropNode::nodeTopic(const char *leaf) const {
-	std::string topic = m_base;
+	std::string topic = m_nodeBase;
 	appendLevel(topic, leaf);
 	return topic;
 }
@@ -140,7 +148,8 @@ void PropNode::begin() {
 		              (unsigned)m_mqtt.getBufferSize());
 	}
 
-	Serial.printf("[node] %s up, base topic %s\n", m_name, m_base.c_str());
+	Serial.printf("[node] %s up; devices under \"%s\", node under \"%s\"\n", m_name,
+	              m_base.empty() ? "<root>" : m_base.c_str(), m_nodeBase.c_str());
 }
 
 bool PropNode::tryConnect() {
