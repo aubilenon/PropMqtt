@@ -95,14 +95,23 @@ void PropNode::begin() {
 		m_out = (char *)malloc(m_capacity);
 	}
 
+	// Devices come up before the network does, and unconditionally. A prop
+	// with no link or no broker configured still reads its hardware and logs,
+	// which is what bench bring-up needs.
+	for (auto *device : m_devices) {
+		device->begin();
+		device->subscribe();
+	}
+	m_reconnect.begin();
+
 	if (!m_link) {
-		Serial.println("[node] FATAL: no link configured");
+		Serial.println("[node] no link configured -- running offline");
 		return;
 	}
 	m_link->begin();
 
 	if (!m_host) {
-		Serial.println("[node] FATAL: no broker configured");
+		Serial.println("[node] no broker configured -- running offline");
 		return;
 	}
 	m_mqtt.setClient(m_link->client());
@@ -115,12 +124,6 @@ void PropNode::begin() {
 		              (unsigned)m_mqtt.getBufferSize());
 	}
 
-	for (auto *device : m_devices) {
-		device->begin();
-		device->subscribe();
-	}
-
-	m_reconnect.begin();
 	Serial.printf("[node] %s up, base topic %s\n", m_name, m_base.c_str());
 }
 
@@ -301,6 +304,12 @@ void PropNode::endPublish(PropWriter &writer, PropDevice &device, const char *su
 		              (unsigned)m_capacity);
 		return;
 	}
+
+	// Logged whether or not there is a broker, so a prop can be brought up and
+	// tested on serial alone before the network exists. The '-' marks a
+	// message that had nowhere to go.
+	Serial.printf("%s %s %s\n", m_mqtt.connected() ? "[pub]" : "[pub-]", topic.c_str(), m_out);
+
 	if (!m_mqtt.connected()) {
 		return;
 	}

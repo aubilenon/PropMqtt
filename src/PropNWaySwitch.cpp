@@ -88,8 +88,7 @@ void PropNWaySwitch::loop() {
 	if (settled && (!m_hasPosition || m_candidate != m_position)) {
 		m_position = m_candidate;
 		m_hasPosition = true;
-		Serial.printf("[%s] position %d\n", path(), m_position);
-		publishState();
+		publishState();  // logs to serial even with no broker
 	}
 }
 

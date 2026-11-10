@@ -30,8 +30,7 @@ void PropDigitalInput::loop() {
 	}
 	m_state = value;
 	m_debounce.start(m_debounceMs);
-	Serial.printf("[%s] %d\n", path(), m_state);
-	publishState();
+	publishState();  // logs to serial even with no broker
 }
 
 void PropDigitalInput::writeState(PropWriter &writer) {
