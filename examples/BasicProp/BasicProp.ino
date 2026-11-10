@@ -32,6 +32,11 @@ PropAS5600Dial dial("dial", encoder, 37.5);
 PropDigitalInput doorSwitch("door", 4);
 PropDigitalInput drawerSwitch("drawer", 5);
 
+// A 4-position rotary selector: one pin per position, common to ground.
+// Publishes {"position":0..3}. Must outlive the device -- hence file scope.
+IOPin selectorPins[] = {13, 14, 15, 16};
+PropNWaySwitch selector("selector", 4, selectorPins);
+
 void setup() {
 	Serial.begin(115200);
 	delay(200);
@@ -52,6 +57,7 @@ void setup() {
 	node.add(dial);
 	node.add(doorSwitch);
 	node.add(drawerSwitch);
+	node.add(selector);
 
 	node.begin();
 }

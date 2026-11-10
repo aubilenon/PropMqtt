@@ -22,6 +22,9 @@ void PropDevice::endPublish(PropWriter &writer, bool retained) {
 }
 
 void PropDevice::publishState() {
+	if (!hasState()) {
+		return;
+	}
 	PropWriter writer = beginPublish(nullptr);
 	writeState(writer);
 	endPublish(writer, /*retained*/ true);

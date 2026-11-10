@@ -34,11 +34,15 @@
  *      void loop() { node.loop(); }
  */
 
+#include "AnalogPin.h"
 #include "Cooldown.h"
+#include "IOPin.h"
 #include "PropAS5600Dial.h"
 #include "PropDevice.h"
 #include "PropDigitalInput.h"
+#include "PropInputMode.h"
 #include "PropLink.h"
+#include "PropNWaySwitch.h"
 #include "PropNode.h"
 #include "PropReader.h"
 #include "PropRename.h"

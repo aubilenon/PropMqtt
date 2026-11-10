@@ -67,6 +67,14 @@ public:
 	/** Register command handlers. Optional; output-only devices skip it. */
 	virtual void subscribe() {}
 
-	/** Publish the retained state topic now. */
+	/**
+	 * False if the device has nothing meaningful to report yet -- an N-way
+	 * switch that has never seen a single contact closed, say. Such a device
+	 * publishes nothing rather than inventing a placeholder, so its retained
+	 * topic simply does not exist until it has real state.
+	 */
+	virtual bool hasState() const { return true; }
+
+	/** Publish the retained state topic now. Does nothing if !hasState(). */
 	void publishState();
 };

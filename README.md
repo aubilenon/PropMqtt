@@ -134,9 +134,49 @@ A single debounced input. Publishes `{"state":0|1}`.
 
 ```cpp
 PropDigitalInput sw("door", /*pin*/ 4,
-                    PropDigitalInput::PullUpInverted,  // closed-to-ground is 1
+                    PropPullUpInverted,  // closed-to-ground reads as 1
                     /*debounceMs*/ 25);
 ```
+
+## Pins
+
+`IOPin` and `AnalogPin` are carried over from libTrivium, so a device can sit
+on a native pin or on an expander without knowing which:
+
+```cpp
+Adafruit_MCP23017 mcp;      // mcp.begin(0) for address 0x20
+
+PropDigitalInput door("door", 4);              // native GPIO
+PropDigitalInput latch("latch", IOPin(mcp, 3)); // expander pin 3
+```
+
+The `IOPin(int)` constructor is deliberately implicit, so a bare pin number
+works anywhere an `IOPin` is wanted. `AnalogPin` covers native ADC channels and
+the MCP3008; nothing uses it yet, so the linker drops it — and the MCP3008
+library with it — unless a sketch references it.
+
+### `PropNWaySwitch`
+
+A rotary selector, or anything where exactly one of N contacts is active.
+Publishes `{"position":0..N-1}`.
+
+```cpp
+IOPin selectorPins[] = {13, 14, 15, 16};     // must outlive the device
+PropNWaySwitch selector("selector", 4, selectorPins);
+```
+
+**Invalid readings are never published.** No contact closed, or more than one,
+is a sampling artifact rather than game state — the pins are read sequentially
+(more so on an I2C expander), so even a switch that physically changes contacts
+cleanly will be observed mid-transition. The last valid position is held
+through the whole rotation, so a subscriber never receives a value it has to
+filter out.
+
+The consequence is that until the first valid reading there is no position to
+report, so the device publishes nothing rather than inventing a placeholder —
+its retained topic simply doesn't exist yet. An invalid reading that persists
+past a second is reported on serial, so an unwired switch is diagnosable
+without putting noise on the broker.
 
 ### `PropAS5600Dial`
 

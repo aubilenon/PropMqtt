@@ -1,19 +1,20 @@
 #include "PropDigitalInput.h"
 
-PropDigitalInput::PropDigitalInput(const char *path, uint8_t pin, Mode mode,
+PropDigitalInput::PropDigitalInput(const char *path, IOPin pin, PropInputMode mode,
                                    uint16_t debounceMs)
 	: PropDevice(path), m_pin(pin), m_mode(mode), m_debounceMs(debounceMs), m_state(-1) {}
 
 void PropDigitalInput::begin() {
-	pinMode(m_pin, (m_mode == PullUpInverted || m_mode == PullUp) ? INPUT_PULLUP : INPUT);
+	m_pin.pinMode(propModeUsesPullUp(m_mode) ? INPUT_PULLUP : INPUT);
 	m_debounce.begin();
 	m_state = read();
-	Serial.printf("[%s] pin %u, initial state %d\n", path(), m_pin, m_state);
+	Serial.printf("[%s] %s pin %d, initial state %d\n", path(),
+	              m_pin.isExpander() ? "expander" : "gpio", m_pin.pin(), m_state);
 }
 
-int PropDigitalInput::read() const {
-	int raw = digitalRead(m_pin) ? 1 : 0;
-	if (m_mode == PullUpInverted || m_mode == PlainInverted) {
+int PropDigitalInput::read() {
+	int raw = m_pin.digitalRead() ? 1 : 0;
+	if (propModeInverts(m_mode)) {
 		raw = !raw;
 	}
 	return raw;

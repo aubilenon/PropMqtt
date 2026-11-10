@@ -2,7 +2,9 @@
 #include <Arduino.h>
 
 #include "Cooldown.h"
+#include "IOPin.h"
 #include "PropDevice.h"
+#include "PropInputMode.h"
 
 /**
  * A single debounced digital input -- a button, a reed switch, a microswitch.
@@ -16,29 +18,17 @@
  * position without asking.
  */
 class PropDigitalInput : public PropDevice {
-public:
-	enum Mode {
-		/** INPUT_PULLUP, closed-to-ground reads as 1. The usual wiring. */
-		PullUpInverted,
-		/** INPUT_PULLUP, raw level reported as-is. */
-		PullUp,
-		/** Plain INPUT, raw level reported as-is. Needs an external pulldown. */
-		Plain,
-		/** Plain INPUT, inverted. */
-		PlainInverted,
-	};
-
-private:
-	uint8_t m_pin;
-	Mode m_mode;
+	IOPin m_pin;
+	PropInputMode m_mode;
 	uint16_t m_debounceMs;
 	int8_t m_state;  // -1 until the first read
 	Cooldown m_debounce;
 
-	int read() const;
+	int read();
 
 public:
-	PropDigitalInput(const char *path, uint8_t pin, Mode mode = PullUpInverted,
+	/** `pin` accepts a bare GPIO number or IOPin(mcp, n) for an expander. */
+	PropDigitalInput(const char *path, IOPin pin, PropInputMode mode = PropPullUpInverted,
 	                 uint16_t debounceMs = 25);
 
 	virtual void begin();
