@@ -74,6 +74,8 @@ private:
 	const char *m_otaPassword;
 
 	std::string topicFor(const PropDevice &device, const char *subtopic) const;
+	/** base + leaf, e.g. "status" or "info". */
+	std::string nodeTopic(const char *leaf) const;
 	void onMessage(const char *topic, const uint8_t *payload, unsigned int length);
 	bool tryConnect();
 	void onConnected();

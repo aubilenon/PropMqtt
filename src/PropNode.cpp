@@ -40,10 +40,35 @@ void PropNode::setCredentials(const char *user, const char *password) {
 }
 
 void PropNode::setBaseTopic(const char *base) {
-	m_base = base;
+	m_base = base ? base : "";
 	while (!m_base.empty() && m_base.back() == '/') {
 		m_base.pop_back();
 	}
+	size_t start = m_base.find_first_not_of('/');
+	m_base = (start == std::string::npos) ? "" : m_base.substr(start);
+}
+
+/** Append one topic level, never producing a leading, doubled or trailing '/'. */
+static void appendLevel(std::string &topic, const char *part) {
+	if (!part) {
+		return;
+	}
+	while (*part == '/') {
+		part++;
+	}
+	if (!*part) {
+		return;
+	}
+	if (!topic.empty()) {
+		topic += '/';
+	}
+	topic += part;
+}
+
+std::string PropNode::nodeTopic(const char *leaf) const {
+	std::string topic = m_base;
+	appendLevel(topic, leaf);
+	return topic;
 }
 
 void PropNode::add(PropDevice &device) {
@@ -53,17 +78,8 @@ void PropNode::add(PropDevice &device) {
 
 std::string PropNode::topicFor(const PropDevice &device, const char *subtopic) const {
 	std::string topic = m_base;
-	const char *path = device.path();
-	if (path && *path) {
-		if (*path != '/') {
-			topic += '/';
-		}
-		topic += path;
-	}
-	if (subtopic && *subtopic) {
-		topic += '/';
-		topic += subtopic;
-	}
+	appendLevel(topic, device.path());
+	appendLevel(topic, subtopic);
 	return topic;
 }
 
@@ -128,7 +144,7 @@ void PropNode::begin() {
 }
 
 bool PropNode::tryConnect() {
-	std::string statusTopic = m_base + "/status";
+	std::string statusTopic = nodeTopic("status");
 	std::string clientId = std::string("prop-") + m_name;
 
 	Serial.printf("[node] connecting to %s:%u ... ", m_host, m_port);
@@ -144,7 +160,7 @@ bool PropNode::tryConnect() {
 }
 
 void PropNode::onConnected() {
-	std::string statusTopic = m_base + "/status";
+	std::string statusTopic = nodeTopic("status");
 	m_mqtt.publish(statusTopic.c_str(), "{\"online\":true}", true);
 	publishInfo();
 
@@ -171,7 +187,7 @@ void PropNode::publishInfo() {
 	w.set("capacity", (uint32_t)m_capacity);
 	size_t len = w.finish();
 	if (len) {
-		std::string topic = m_base + "/info";
+		std::string topic = nodeTopic("info");
 		m_mqtt.publish(topic.c_str(), (const uint8_t *)m_out, len, true);
 	}
 }
@@ -203,7 +219,7 @@ void PropNode::onOtaStart() {
 	// but it cannot distinguish a deliberate update from a crash or a pulled
 	// cable, and that distinction is the whole value of a status topic.
 	if (m_mqtt.connected()) {
-		std::string statusTopic = m_base + "/status";
+		std::string statusTopic = nodeTopic("status");
 		m_mqtt.publish(statusTopic.c_str(), "{\"online\":false,\"reason\":\"update\"}", true);
 		m_mqtt.disconnect();
 	}

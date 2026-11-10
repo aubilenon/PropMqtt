@@ -45,11 +45,25 @@ void PropLedSegment::subscribe() {
 	}
 	node()->subscribeCommand(*this, "set", [this](PropReader &r) {
 		uint8_t red = m_r, green = m_g, blue = m_b;
-		const char *hex = r.getString("color", nullptr);
-		if (hex) {
-			if (!parseHexColor(hex, red, green, blue)) {
-				Serial.printf("[%s] bad color \"%s\"\n", path(), hex);
-				return;
+		if (r.has("color")) {
+			// "color" takes either a string ("#ff8000" / "ff8000") or a plain
+			// integer (0xff8000 == 16744192). Numbers avoid a formatting step
+			// on the sending side; strings are readable from a shell.
+			const char *hex = r.getString("color", nullptr);
+			if (hex) {
+				if (!parseHexColor(hex, red, green, blue)) {
+					Serial.printf("[%s] bad color \"%s\"\n", path(), hex);
+					return;
+				}
+			} else {
+				int32_t packed = r.getInt("color", -1);
+				if (packed < 0 || packed > 0xFFFFFF) {
+					Serial.printf("[%s] color out of range: %ld\n", path(), (long)packed);
+					return;
+				}
+				red = (packed >> 16) & 0xFF;
+				green = (packed >> 8) & 0xFF;
+				blue = packed & 0xFF;
 			}
 		} else {
 			// Absent means unchanged, so a message can nudge one channel.
