@@ -29,11 +29,15 @@ struct CRGB;
  *
  * Absent fields mean unchanged, so {"g":128} nudges one channel.
  *
- * State publishing is off by default: whatever commands the strip already
- * knows what colour it set. setStatePublishing(true) turns it on if you want
- * the broker to retain it -- but note the device subscribes to that same
- * topic, so it will then hear its own echo once (harmlessly, since repeating
- * a colour is a no-op).
+ * This device publishes no state, and shouldn't. Retention is the publisher's
+ * call, made per message: a controller that wants the colour to survive a
+ * reboot publishes with the retain flag, and one that wants it ephemeral
+ * doesn't. A device that echoed its own state back would override that
+ * decision from two layers away -- and since commands arrive on this same
+ * topic, the retained echo would be replayed to the strip as a command on
+ * every reconnect, quietly making an ephemeral colour permanent.
+ *
+ * (setStatePublishing(true) is inherited and would technically work. Don't.)
  */
 class PropLedSegment : public PropDevice {
 	CRGB *m_leds;
