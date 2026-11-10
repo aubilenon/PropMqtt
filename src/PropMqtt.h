@@ -34,7 +34,6 @@
  *      void loop() { node.loop(); }
  */
 
-#include "AnalogPin.h"
 #include "Cooldown.h"
 #include "IOPin.h"
 #include "PropAS5600Dial.h"

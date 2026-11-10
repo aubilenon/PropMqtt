@@ -140,8 +140,8 @@ PropDigitalInput sw("door", /*pin*/ 4,
 
 ## Pins
 
-`IOPin` and `AnalogPin` are carried over from libTrivium, so a device can sit
-on a native pin or on an expander without knowing which:
+`IOPin` is carried over from libTrivium, so a device can sit on a native pin or
+on an MCP23017 expander without knowing which:
 
 ```cpp
 Adafruit_MCP23017 mcp;      // mcp.begin(0) for address 0x20
@@ -151,9 +151,15 @@ PropDigitalInput latch("latch", IOPin(mcp, 3)); // expander pin 3
 ```
 
 The `IOPin(int)` constructor is deliberately implicit, so a bare pin number
-works anywhere an `IOPin` is wanted. `AnalogPin` covers native ADC channels and
-the MCP3008; nothing uses it yet, so the linker drops it — and the MCP3008
-library with it — unless a sketch references it.
+works anywhere an `IOPin` is wanted.
+
+`AnalogPin` (native ADC channels and the MCP3008) was ported and then removed
+again, because arduino-cli compiles every `.cpp` in a library's `src/`
+regardless of what the sketch includes — so an unused `AnalogPin.cpp` still made
+the MCP3008 library a hard build dependency. Cheap to re-add alongside the first
+device that needs it. The real fix, for an eventual open-source release, is
+splitting into one library per device family so dependencies follow usage, the
+way Adafruit does it with `Adafruit_BusIO`.
 
 ### `PropNWaySwitch`
 
