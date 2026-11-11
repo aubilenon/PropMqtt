@@ -76,9 +76,6 @@ private:
 	uint32_t m_received;
 
 	uint8_t m_subscribeQos;
-	uint16_t m_keepaliveMs;
-	uint32_t m_keepaliveSeq;
-	Cooldown m_keepaliveGate;
 
 	bool m_otaEnabled;
 	bool m_otaStarted;
@@ -88,7 +85,6 @@ private:
 	/** base + leaf, e.g. "status" or "info". */
 	std::string nodeTopic(const char *leaf) const;
 	void networkLoop();
-	void sendKeepalive();
 	void onMessage(const char *topic, const uint8_t *payload, unsigned int length);
 	bool tryConnect();
 	void onConnected();
@@ -143,40 +139,6 @@ public:
 	 *
 	 * Requires a two-app-partition scheme, which is the default on esp32.
 	 */
-	/**
-	 * Publish a tiny message to <nodeBase>/tick this often, to keep inbound
-	 * traffic flowing. 0 disables it.
-	 *
-	 * This exists for a measured problem, not a theoretical one. A board that
-	 * sends nothing receives high-rate inbound streams in clumps: messages sat
-	 * at the broker and arrived 3-8 at a time, 200-250ms apart, turning a
-	 * 30fps animation into four visible steps. Outbound traffic from the board
-	 * -- any outbound traffic -- makes the stall disappear entirely.
-	 *
-	 * QoS 1 is not a substitute. PUBACKs only happen once a message has
-	 * arrived, so the first of each burst still waits.
-	 *
-	 * Only worth enabling on props that *receive* at a high rate; one that
-	 * takes an occasional command will never notice the latency. Match the
-	 * interval to the inbound rate -- 33ms for a 30fps stream.
-	 */
-	/**
-	 * QoS to subscribe at. Defaults to 1, which is not about reliability.
-	 *
-	 * QoS is negotiated per hop, so a subscription at 0 means the board sends
-	 * nothing back no matter what QoS the publisher used. At 1 it replies with
-	 * a PUBACK per message, and that outbound segment carries the TCP ACK the
-	 * broker is waiting on -- which is what stops Nagle on the broker's socket
-	 * from deadlocking against lwip's 250ms delayed-ACK timer and delivering a
-	 * 30fps stream in clumps.
-	 *
-	 * Set to 0 only if duplicate deliveries would be harmful and the board
-	 * receives nothing at a high rate.
-	 */
-	void setSubscribeQos(uint8_t qos) { m_subscribeQos = qos; }
-
-	void setLinkKeepalive(uint16_t intervalMs) { m_keepaliveMs = intervalMs; }
-
 	void setOtaEnabled(bool enabled) { m_otaEnabled = enabled; }
 	void setOtaPassword(const char *password) { m_otaPassword = password; }
 

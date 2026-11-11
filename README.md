@@ -131,19 +131,22 @@ store-a-deadline-and-only-update-it-on-an-event pattern latches shut after 24.85
 days (2^31 ms) of inactivity and stays shut for another 24.85 days. See
 `src/Cooldown.h`.
 
-**Props that receive a stream need `setLinkKeepalive()`.** A board that sends
-nothing receives high-rate inbound traffic in clumps — measured at 3–8 messages
-arriving together, 200–250ms apart, turning a 30fps animation into four visible
-steps. Any outbound traffic from the board makes it vanish, so the node can
-publish a tiny `<nodeBase>/tick` at a matching interval:
+**Subscriptions are QoS 1, and not for reliability.** MQTT QoS is negotiated
+per hop, so a QoS 0 subscription means the board sends nothing back regardless
+of what the publisher used. Mosquitto leaves Nagle enabled on client sockets
+(`set_tcp_nodelay` defaults to false), and lwip delays ACKs for up to 250ms —
+so a board that never transmits deadlocks against its own delayed-ACK timer:
+the broker holds each frame waiting for an ACK, the ACK waits for the timer,
+and a 30fps stream arrives as clumps of 3–8 messages 250ms apart. Measured,
+not theorised; it turned a half-second crossfade into four visible steps.
 
-```cpp
-node.setLinkKeepalive(33);   // for a 30fps inbound stream
-```
+Subscribing at QoS 1 makes the board PUBACK every message, and that segment
+carries the pending TCP ACK. `setSubscribeQos(0)` opts out, at the cost of
+that stall on any high-rate inbound stream.
 
-Off by default, since a prop that takes the occasional command will never
-notice the latency. QoS 1 is not a substitute — PUBACKs only happen once a
-message has arrived, so the first of each burst still waits.
+Worth also setting `set_tcp_nodelay true` in `mosquitto.conf` — that fixes the
+root cause for every client. QoS 1 is what makes a board behave on a broker you
+don't control.
 
 **Devices run during an outage.** Debouncing and hysteresis stay accurate while
 the broker is unreachable, so the state published on reconnect is current rather
