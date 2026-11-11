@@ -4,11 +4,22 @@
 
 #include "PropNode.h"
 
-PropLedRefresh::PropLedRefresh(uint16_t intervalMs)
-	: m_intervalMs(intervalMs), m_begun(false) {}
+PropLedRefresh::PropLedRefresh() : m_intervalMs(30), m_attached(false), m_begun(false) {}
 
-void PropLedRefresh::attach(PropNode &node) {
-	node.onLoopEnd([this]() { refresh(); });
+PropLedRefresh &PropLedRefresh::instance() {
+	// Function-local static: constructed on first use, so there is no
+	// dependence on static initialization order between translation units.
+	static PropLedRefresh refresh;
+	return refresh;
+}
+
+void PropLedRefresh::ensureAttached(PropNode &node) {
+	PropLedRefresh &refresh = instance();
+	if (refresh.m_attached) {
+		return;
+	}
+	refresh.m_attached = true;
+	node.onLoopEnd([&refresh]() { refresh.refresh(); });
 }
 
 void PropLedRefresh::refresh() {

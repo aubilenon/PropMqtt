@@ -2,6 +2,7 @@
 
 #include <FastLED.h>
 
+#include "PropLedRefresh.h"
 #include "PropNode.h"
 
 /** Parse "#rrggbb" or "rrggbb". Returns false if it isn't six hex digits. */
@@ -46,6 +47,14 @@ void PropLedSegment::begin() {
 	// the pixel order and the segment bounds before any message arrives. The
 	// first command overwrites it.
 	fill_rainbow(m_leds, m_count, 0, m_count ? 255 / m_count : 0);
+
+	// Every FastLED-using device asks for the refresh; it is a singleton and
+	// the call is idempotent, so the sketch never has to remember to wire one
+	// up and several segments still produce exactly one show() per pass.
+	if (node()) {
+		PropLedRefresh::ensureAttached(*node());
+	}
+
 	Serial.printf("[%s] %u leds\n", path(), m_count);
 }
 

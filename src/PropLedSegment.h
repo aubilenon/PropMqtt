@@ -17,8 +17,9 @@ struct CRGB;
  *      PropLedSegment middle("mid", &leds[20], 20);
  *      PropLedSegment bottom("bot", &leds[40], 20);
  *
- * The sketch owns FastLED setup (FastLED.addLeds<...>()) and one PropLedRefresh
- * to push the buffer out; this class only owns the pixels in its range.
+ * The sketch owns FastLED setup (FastLED.addLeds<...>()); this class owns the
+ * pixels in its range and registers the shared PropLedRefresh that pushes the
+ * buffer out, so there is nothing else to wire up.
  *
  * Commands arrive on the segment's own topic -- "seg1", not "seg1/set" --
  * since an output publishes no state for them to collide with. Three forms:
