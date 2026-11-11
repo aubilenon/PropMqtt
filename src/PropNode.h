@@ -34,6 +34,7 @@
 class PropNode {
 public:
 	typedef std::function<void(PropReader &)> Handler;
+	typedef std::function<void()> Hook;
 
 private:
 	static PropNode *s_instance;
@@ -60,6 +61,8 @@ private:
 
 	std::vector<PropDevice *> m_devices;
 	std::map<std::string, HandlerEntry> m_handlers;
+	std::vector<Hook> m_loopStart;
+	std::vector<Hook> m_loopEnd;
 
 	size_t m_capacity;
 	char *m_out;
@@ -77,6 +80,7 @@ private:
 	std::string topicFor(const PropDevice &device, const char *subtopic) const;
 	/** base + leaf, e.g. "status" or "info". */
 	std::string nodeTopic(const char *leaf) const;
+	void networkLoop();
 	void onMessage(const char *topic, const uint8_t *payload, unsigned int length);
 	bool tryConnect();
 	void onConnected();
@@ -135,6 +139,26 @@ public:
 	void setOtaPassword(const char *password) { m_otaPassword = password; }
 
 	void add(PropDevice &device);
+
+	/**
+	 * Work to do once per pass, outside any one device.
+	 *
+	 * Order within a pass is: start hooks, network, devices, end hooks. So a
+	 * start hook is the place to fetch inputs for the devices about to run --
+	 * reading a whole MCP23017 bank once rather than a transaction per pin --
+	 * and an end hook is the place to push outputs that several devices
+	 * contributed to, such as a single FastLED.show() for a strip carved into
+	 * segments.
+	 *
+	 * The split matters even though the two ends of a loop are microseconds
+	 * apart: it puts the output push before the next pass's input fetch, so a
+	 * value written this pass is on the wire before anything spends time
+	 * reading for the next one.
+	 *
+	 * Hooks run whether or not the network is up.
+	 */
+	void onLoopStart(Hook hook) { m_loopStart.push_back(hook); }
+	void onLoopEnd(Hook hook) { m_loopEnd.push_back(hook); }
 
 	void begin();
 	void loop();

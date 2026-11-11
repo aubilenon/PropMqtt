@@ -17,8 +17,8 @@ struct CRGB;
  *      PropLedSegment middle("mid", &leds[20], 20);
  *      PropLedSegment bottom("bot", &leds[40], 20);
  *
- * The sketch owns FastLED setup (FastLED.addLeds<...>()); this class owns the
- * pixels in its range and calls FastLED.show() when they change.
+ * The sketch owns FastLED setup (FastLED.addLeds<...>()) and one PropLedRefresh
+ * to push the buffer out; this class only owns the pixels in its range.
  *
  * Commands arrive on the segment's own topic -- "seg1", not "seg1/set" --
  * since an output publishes no state for them to collide with. Three forms:
@@ -43,7 +43,6 @@ class PropLedSegment : public PropDevice {
 	CRGB *m_leds;
 	uint16_t m_count;
 	uint8_t m_r, m_g, m_b;
-	bool m_dirty;
 	bool m_applied;  // false until the first colour command lands
 
 	void applyColor();
@@ -53,7 +52,6 @@ public:
 	PropLedSegment(const char *path, CRGB *leds, uint16_t count);
 
 	virtual void begin();
-	virtual void loop();
 	virtual void subscribe();
 	virtual void writeState(PropWriter &writer);
 

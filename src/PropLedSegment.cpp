@@ -34,7 +34,6 @@ PropLedSegment::PropLedSegment(const char *path, CRGB *leds, uint16_t count)
 	  m_r(0),
 	  m_g(0),
 	  m_b(0),
-	  m_dirty(false),
 	  m_applied(false) {
 	// An output's state is whatever its controller last sent, so echoing it
 	// back is noise. Turn it on with setStatePublishing(true) if you want the
@@ -47,7 +46,6 @@ void PropLedSegment::begin() {
 	// the pixel order and the segment bounds before any message arrives. The
 	// first command overwrites it.
 	fill_rainbow(m_leds, m_count, 0, m_count ? 255 / m_count : 0);
-	m_dirty = true;
 	Serial.printf("[%s] %u leds\n", path(), m_count);
 }
 
@@ -104,7 +102,6 @@ void PropLedSegment::setColor(uint8_t r, uint8_t g, uint8_t b) {
 	m_b = b;
 	m_applied = true;
 	applyColor();
-	m_dirty = true;
 	publishState();
 }
 
@@ -112,16 +109,6 @@ void PropLedSegment::applyColor() {
 	CRGB colour(m_r, m_g, m_b);
 	for (uint16_t i = 0; i < m_count; i++) {
 		m_leds[i] = colour;
-	}
-}
-
-void PropLedSegment::loop() {
-	// show() is deferred to loop() rather than done in the message handler, so
-	// several segments changed by messages in the same batch cost one pass of
-	// the strip each rather than blocking inside the MQTT callback.
-	if (m_dirty) {
-		m_dirty = false;
-		FastLED.show();
 	}
 }
 

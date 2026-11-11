@@ -40,6 +40,7 @@
 #include "PropDevice.h"
 #include "PropDigitalInput.h"
 #include "PropInputMode.h"
+#include "PropLedRefresh.h"
 #include "PropLedSegment.h"
 #include "PropLink.h"
 #include "PropNWaySwitch.h"

@@ -236,10 +236,34 @@ void PropNode::onOtaStart() {
 }
 
 void PropNode::loop() {
-	if (!m_begun || !m_link) {
+	if (!m_begun) {
 		return;
 	}
 
+	// Inputs for the devices that are about to run.
+	for (auto &hook : m_loopStart) {
+		hook();
+	}
+
+	if (m_link) {
+		networkLoop();
+	}
+
+	// Devices run whether or not the broker is reachable: debouncing and
+	// hysteresis stay accurate across an outage, so the state published on
+	// reconnect is current rather than stale.
+	for (auto *device : m_devices) {
+		device->loop();
+	}
+
+	// Outputs that several devices contributed to, pushed before the next
+	// pass spends any time fetching inputs.
+	for (auto &hook : m_loopEnd) {
+		hook();
+	}
+}
+
+void PropNode::networkLoop() {
 	// OTA needs an IP, so it cannot start in begin(). Starting it here also
 	// means it recovers if the link comes up late.
 	if (m_otaEnabled && !m_otaStarted && m_link->isConnected()) {
@@ -273,13 +297,6 @@ void PropNode::loop() {
 		} else {
 			m_mqtt.loop();
 		}
-	}
-
-	// Devices run whether or not the broker is reachable: debouncing and
-	// hysteresis stay accurate across an outage, so the state published on
-	// reconnect is current rather than stale.
-	for (auto *device : m_devices) {
-		device->loop();
 	}
 }
 
