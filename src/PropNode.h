@@ -73,6 +73,8 @@ private:
 	bool m_wasConnected;
 	bool m_begun;
 
+	uint32_t m_received;
+
 	bool m_otaEnabled;
 	bool m_otaStarted;
 	const char *m_otaPassword;
@@ -164,6 +166,8 @@ public:
 	void loop();
 
 	bool connected() { return m_mqtt.connected(); }
+	/** Inbound messages dispatched to a handler since boot. */
+	uint32_t receivedCount() const { return m_received; }
 	const char *name() const { return m_name; }
 	const std::string &baseTopic() const { return m_base; }
 	PropLink *link() { return m_link; }

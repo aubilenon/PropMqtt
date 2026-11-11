@@ -24,6 +24,7 @@ PropNode::PropNode(const char *name)
 	  m_capacity(4096),
 	  m_out(nullptr),
 	  m_in(nullptr),
+	  m_received(0),
 	  m_backoffMs(ReconnectMinMs),
 	  m_wasConnected(false),
 	  m_begun(false),
@@ -343,6 +344,7 @@ void PropNode::onMessage(const char *topic, const uint8_t *payload, unsigned int
 		return;
 	}
 
+	m_received++;
 	PropReader reader(m_in->as<JsonVariantConst>(), it->second.rename);
 	it->second.handler(reader);
 	m_in->clear();
