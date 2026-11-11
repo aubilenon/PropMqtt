@@ -19,6 +19,12 @@ public:
 	virtual IPAddress ip() = 0;
 	/** The TCP client the MQTT layer should use. */
 	virtual Client &client() = 0;
+	/**
+	 * Turn Nagle off (or on) for the live socket. Must be called while
+	 * connected -- it is a socket option, so there is nothing to set before
+	 * the socket exists.
+	 */
+	virtual void setNoDelay(bool enabled) = 0;
 	virtual const char *name() const = 0;
 	virtual ~PropLink() {}
 };
@@ -43,6 +49,7 @@ public:
 	virtual bool isConnected();
 	virtual IPAddress ip();
 	virtual Client &client() { return m_client; }
+	virtual void setNoDelay(bool enabled) { m_client.setNoDelay(enabled); }
 	virtual const char *name() const { return "ethernet"; }
 };
 #endif
@@ -58,5 +65,6 @@ public:
 	virtual bool isConnected();
 	virtual IPAddress ip();
 	virtual Client &client() { return m_client; }
+	virtual void setNoDelay(bool enabled) { m_client.setNoDelay(enabled); }
 	virtual const char *name() const { return "wifi"; }
 };

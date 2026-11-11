@@ -170,6 +170,12 @@ bool PropNode::tryConnect() {
 		Serial.printf("failed (state %d)\n", m_mqtt.state());
 		return false;
 	}
+	// Nagle has to be disabled on a live socket, so this happens after connect
+	// rather than at setup. Small MQTT writes held back waiting for an ACK
+	// stall the exchange both ways: the broker ends up batching its sends to
+	// us too, which turns a steady 30fps animation into a few clumps a second.
+	m_link->setNoDelay(true);
+
 	Serial.println("connected");
 	return true;
 }
