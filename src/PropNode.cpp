@@ -5,6 +5,11 @@
 static const uint32_t ReconnectMinMs = 500;
 static const uint32_t ReconnectMaxMs = 10000;
 
+// Upper bound on inbound packets handled per pass. Bounded so a flood cannot
+// starve the device loops, but high enough that an animation publishing one
+// message per segment per frame is drained in a single pass.
+static const uint8_t MaxInboundPerPass = 8;
+
 PropNode *PropNode::s_instance = nullptr;
 
 PropNode::PropNode(const char *name)
@@ -295,7 +300,20 @@ void PropNode::networkLoop() {
 				}
 			}
 		} else {
-			m_mqtt.loop();
+			// PubSubClient handles at most one inbound packet per loop() call.
+			// Called once per pass, that meters a burst out one message per
+			// iteration -- so an animation publishing several topics per frame
+			// arrives in dribs, and whatever the strip happens to be showing
+			// when it refreshes is a sample of a backlog rather than the
+			// current frame. Sixteen fade steps become four.
+			//
+			// Draining instead. The extra calls cost a connected() and an
+			// available() check each when there is nothing waiting.
+			for (uint8_t packet = 0; packet < MaxInboundPerPass; packet++) {
+				if (!m_mqtt.loop()) {
+					break;
+				}
+			}
 		}
 	}
 }
