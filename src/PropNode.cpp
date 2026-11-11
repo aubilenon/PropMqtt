@@ -25,6 +25,7 @@ PropNode::PropNode(const char *name)
 	  m_out(nullptr),
 	  m_in(nullptr),
 	  m_received(0),
+	  m_subscribeQos(1),
 	  m_keepaliveMs(0),
 	  m_keepaliveSeq(0),
 	  m_backoffMs(ReconnectMinMs),
@@ -102,7 +103,7 @@ std::string PropNode::topicFor(const PropDevice &device, const char *subtopic) c
 void PropNode::on(const std::string &topic, Handler handler, const PropRename *rename) {
 	m_handlers[topic] = HandlerEntry{handler, rename};
 	if (m_mqtt.connected()) {
-		m_mqtt.subscribe(topic.c_str());
+		m_mqtt.subscribe(topic.c_str(), m_subscribeQos);
 	}
 	Serial.printf("[node] handler on %s\n", topic.c_str());
 }
@@ -188,7 +189,7 @@ void PropNode::onConnected() {
 	publishInfo();
 
 	for (auto &entry : m_handlers) {
-		m_mqtt.subscribe(entry.first.c_str());
+		m_mqtt.subscribe(entry.first.c_str(), m_subscribeQos);
 	}
 
 	// Retained state for every device, so a subscriber that connects later --

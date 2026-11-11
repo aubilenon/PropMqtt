@@ -75,6 +75,7 @@ private:
 
 	uint32_t m_received;
 
+	uint8_t m_subscribeQos;
 	uint16_t m_keepaliveMs;
 	uint32_t m_keepaliveSeq;
 	Cooldown m_keepaliveGate;
@@ -159,6 +160,21 @@ public:
 	 * takes an occasional command will never notice the latency. Match the
 	 * interval to the inbound rate -- 33ms for a 30fps stream.
 	 */
+	/**
+	 * QoS to subscribe at. Defaults to 1, which is not about reliability.
+	 *
+	 * QoS is negotiated per hop, so a subscription at 0 means the board sends
+	 * nothing back no matter what QoS the publisher used. At 1 it replies with
+	 * a PUBACK per message, and that outbound segment carries the TCP ACK the
+	 * broker is waiting on -- which is what stops Nagle on the broker's socket
+	 * from deadlocking against lwip's 250ms delayed-ACK timer and delivering a
+	 * 30fps stream in clumps.
+	 *
+	 * Set to 0 only if duplicate deliveries would be harmful and the board
+	 * receives nothing at a high rate.
+	 */
+	void setSubscribeQos(uint8_t qos) { m_subscribeQos = qos; }
+
 	void setLinkKeepalive(uint16_t intervalMs) { m_keepaliveMs = intervalMs; }
 
 	void setOtaEnabled(bool enabled) { m_otaEnabled = enabled; }
