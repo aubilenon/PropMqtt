@@ -1,5 +1,7 @@
 #include "PropAS5600Dial.h"
 
+#include "PropLog.h"
+
 static const uint32_t HealthIntervalMs = 2000;
 
 // The AS5600 is a 12-bit absolute encoder, so a full turn is 4096 counts.
@@ -53,8 +55,8 @@ void PropAS5600Dial::begin() {
 	m_raw = m_encoder.readAngle();
 	m_angle = m_raw * AS5600_RAW_TO_DEGREES;
 	m_published = m_angle;
-	Serial.printf("[%s] dial at %.2f degrees (%u/%ld), magnet %s\n", path(), m_angle, m_raw,
-	              (long)RawRange, m_magnet);
+	PropLog::event("[%s] dial at %.2f degrees (%u/%ld), magnet %s\n", path(), m_angle, m_raw,
+	               (long)RawRange, m_magnet);
 }
 
 const char *PropAS5600Dial::magnetLabel(uint8_t status) {
@@ -94,7 +96,7 @@ void PropAS5600Dial::loop() {
 		// right on the ML threshold does not oscillate the status -- and with
 		// it the payload -- every two seconds.
 		if (m_magnetPending == previous && m_magnetPending != m_magnet) {
-			Serial.printf("[%s] magnet %s -> %s\n", path(), m_magnet, m_magnetPending);
+			PropLog::event("[%s] magnet %s -> %s\n", path(), m_magnet, m_magnetPending);
 			m_magnet = m_magnetPending;
 			publishAngle();
 			return;

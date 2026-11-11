@@ -11,6 +11,7 @@
 #include "Cooldown.h"
 #include "PropDevice.h"
 #include "PropLink.h"
+#include "PropLog.h"
 #include "PropReader.h"
 #include "PropWriter.h"
 
@@ -77,6 +78,12 @@ private:
 
 	uint8_t m_subscribeQos;
 
+	uint32_t m_loops;
+	uint32_t m_published;
+	uint32_t m_lastStatusMs;
+	uint32_t m_lastStatusReceived;
+	uint32_t m_lastStatusPublished;
+
 	bool m_otaEnabled;
 	bool m_otaStarted;
 	const char *m_otaPassword;
@@ -85,6 +92,7 @@ private:
 	/** base + leaf, e.g. "status" or "info". */
 	std::string nodeTopic(const char *leaf) const;
 	void networkLoop();
+	void reportStatus();
 	void onMessage(const char *topic, const uint8_t *payload, unsigned int length);
 	bool tryConnect();
 	void onConnected();

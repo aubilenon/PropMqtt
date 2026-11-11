@@ -26,6 +26,11 @@ PropNode::PropNode(const char *name)
 	  m_in(nullptr),
 	  m_received(0),
 	  m_subscribeQos(1),
+	  m_loops(0),
+	  m_published(0),
+	  m_lastStatusMs(0),
+	  m_lastStatusReceived(0),
+	  m_lastStatusPublished(0),
 	  m_backoffMs(ReconnectMinMs),
 	  m_wasConnected(false),
 	  m_begun(false),
@@ -103,7 +108,7 @@ void PropNode::on(const std::string &topic, Handler handler, const PropRename *r
 	if (m_mqtt.connected()) {
 		m_mqtt.subscribe(topic.c_str(), m_subscribeQos);
 	}
-	Serial.printf("[node] handler on %s\n", topic.c_str());
+	PropLog::event("[node] handler on %s\n", topic.c_str());
 }
 
 void PropNode::subscribeCommand(PropDevice &device, const char *command, Handler handler) {
@@ -119,8 +124,8 @@ void PropNode::begin() {
 	m_out = (char *)malloc(m_capacity);
 	m_in = new JsonDocument();
 	if (!m_out) {
-		Serial.printf("[node] FATAL: could not allocate %u byte payload buffer\n",
-		              (unsigned)m_capacity);
+		PropLog::event("[node] FATAL: could not allocate %u byte payload buffer\n",
+		               (unsigned)m_capacity);
 		// Fall back to something small rather than dereferencing null.
 		m_capacity = 256;
 		m_out = (char *)malloc(m_capacity);
@@ -136,13 +141,13 @@ void PropNode::begin() {
 	m_reconnect.begin();
 
 	if (!m_link) {
-		Serial.println("[node] no link configured -- running offline");
+		PropLog::event("[node] no link configured -- running offline\n");
 		return;
 	}
 	m_link->begin();
 
 	if (!m_host) {
-		Serial.println("[node] no broker configured -- running offline");
+		PropLog::event("[node] no broker configured -- running offline\n");
 		return;
 	}
 	m_mqtt.setClient(m_link->client());
@@ -151,24 +156,25 @@ void PropNode::begin() {
 	m_mqtt.setKeepAlive(15);
 	// Topic + payload + MQTT header all share this buffer.
 	if (!m_mqtt.setBufferSize(m_capacity)) {
-		Serial.printf("[node] warning: MQTT buffer stuck at %u bytes\n",
-		              (unsigned)m_mqtt.getBufferSize());
+		PropLog::event("[node] warning: MQTT buffer stuck at %u bytes\n",
+		               (unsigned)m_mqtt.getBufferSize());
 	}
 
-	Serial.printf("[node] %s up; devices under \"%s\", node under \"%s\"\n", m_name,
-	              m_base.empty() ? "<root>" : m_base.c_str(), m_nodeBase.c_str());
+	PropLog::event("[node] %s up; devices under \"%s\", node under \"%s\"\n", m_name,
+	               m_base.empty() ? "<root>" : m_base.c_str(), m_nodeBase.c_str());
+	PropLog::event("[node] press any key for detail, escape for quiet\n");
 }
 
 bool PropNode::tryConnect() {
 	std::string statusTopic = nodeTopic("status");
 	std::string clientId = std::string("prop-") + m_name;
 
-	Serial.printf("[node] connecting to %s:%u ... ", m_host, m_port);
+	PropLog::event("[node] connecting to %s:%u ... ", m_host, m_port);
 	bool ok = m_mqtt.connect(clientId.c_str(), m_user, m_password, statusTopic.c_str(),
 	                         /*willQos*/ 1, /*willRetain*/ true, "{\"online\":false}",
 	                         /*cleanSession*/ true);
 	if (!ok) {
-		Serial.printf("failed (state %d)\n", m_mqtt.state());
+		PropLog::event("failed (state %d)\n", m_mqtt.state());
 		return false;
 	}
 	// Nagle has to be disabled on a live socket, so this happens after connect
@@ -177,7 +183,7 @@ bool PropNode::tryConnect() {
 	// us too, which turns a steady 30fps animation into a few clumps a second.
 	m_link->setNoDelay(true);
 
-	Serial.println("connected");
+	PropLog::event("connected\n");
 	return true;
 }
 
@@ -220,23 +226,23 @@ void PropNode::startOta() {
 		ArduinoOTA.setPassword(m_otaPassword);
 	}
 	ArduinoOTA.onStart([this]() { onOtaStart(); });
-	ArduinoOTA.onEnd([]() { Serial.println("\n[ota] complete, rebooting"); });
+	ArduinoOTA.onEnd([]() { PropLog::event("\n[ota] complete, rebooting\n"); });
 	ArduinoOTA.onProgress([](unsigned int done, unsigned int total) {
 		static int lastPercent = -1;
 		int percent = total ? (int)((done * 100ULL) / total) : 0;
 		if (percent != lastPercent && percent % 10 == 0) {
 			lastPercent = percent;
-			Serial.printf("[ota] %d%%\n", percent);
+			PropLog::event("[ota] %d%%\n", percent);
 		}
 	});
-	ArduinoOTA.onError([](ota_error_t error) { Serial.printf("[ota] error %u\n", error); });
+	ArduinoOTA.onError([](ota_error_t error) { PropLog::event("[ota] error %u\n", error); });
 	ArduinoOTA.begin();
 	m_otaStarted = true;
-	Serial.printf("[node] OTA ready, advertised as %s.local\n", m_name);
+	PropLog::event("[node] OTA ready, advertised as %s.local\n", m_name);
 }
 
 void PropNode::onOtaStart() {
-	Serial.println("[ota] update starting");
+	PropLog::event("[ota] update starting\n");
 	// Say why we are going away before we go away. The LWT would fire anyway,
 	// but it cannot distinguish a deliberate update from a crash or a pulled
 	// cable, and that distinction is the whole value of a status topic.
@@ -252,6 +258,10 @@ void PropNode::loop() {
 	if (!m_begun) {
 		return;
 	}
+
+	m_loops++;
+	PropLog::poll();
+	reportStatus();
 
 	// Inputs for the devices that are about to run.
 	for (auto &hook : m_loopStart) {
@@ -276,6 +286,33 @@ void PropNode::loop() {
 	}
 }
 
+void PropNode::reportStatus() {
+	// The "is what I expect even happening" line: how fast the loop is turning,
+	// how much traffic is moving each way, and whether the broker is there.
+	if (!PropLog::verbose()) {
+		m_lastStatusMs = millis();
+		m_loops = 0;
+		m_lastStatusReceived = m_received;
+		m_lastStatusPublished = m_published;
+		return;
+	}
+	uint32_t now = millis();
+	uint32_t elapsed = now - m_lastStatusMs;
+	if ((int32_t)(now - m_lastStatusMs) < 1000) {
+		return;
+	}
+	m_lastStatusMs = now;
+	PropLog::detail("\n[node] %lu loops/s  in %lu/s  out %lu/s  %s  dropped %lu\n",
+	                (unsigned long)(m_loops * 1000UL / elapsed),
+	                (unsigned long)((m_received - m_lastStatusReceived) * 1000UL / elapsed),
+	                (unsigned long)((m_published - m_lastStatusPublished) * 1000UL / elapsed),
+	                m_mqtt.connected() ? "connected" : "offline",
+	                (unsigned long)PropLog::dropped());
+	m_loops = 0;
+	m_lastStatusReceived = m_received;
+	m_lastStatusPublished = m_published;
+}
+
 void PropNode::networkLoop() {
 	// OTA needs an IP, so it cannot start in begin(). Starting it here also
 	// means it recovers if the link comes up late.
@@ -291,7 +328,7 @@ void PropNode::networkLoop() {
 	if (m_link->isConnected()) {
 		if (!m_mqtt.connected()) {
 			if (m_wasConnected) {
-				Serial.println("[node] broker connection lost");
+				PropLog::event("[node] broker connection lost\n");
 				m_wasConnected = false;
 			}
 			// Gated so a down broker does not mean a connect attempt every
@@ -335,23 +372,24 @@ void PropNode::mqttTrampoline(char *topic, uint8_t *payload, unsigned int length
 void PropNode::onMessage(const char *topic, const uint8_t *payload, unsigned int length) {
 	auto it = m_handlers.find(topic);
 	if (it == m_handlers.end()) {
-		Serial.printf("[node] message on unhandled topic %s\n", topic);
+		PropLog::event("[node] message on unhandled topic %s\n", topic);
 		return;
 	}
 
 	DeserializationError err = deserializeJson(*m_in, payload, length);
 	if (err) {
-		Serial.printf("[node] %s: bad payload (%s)\n", topic, err.c_str());
+		PropLog::event("[node] %s: bad payload (%s)\n", topic, err.c_str());
 		return;
 	}
 	if (!m_in->is<JsonObject>()) {
 		// Every payload is an object, in both directions. A bare scalar cannot
 		// grow a field later without breaking every subscriber.
-		Serial.printf("[node] %s: payload is not a JSON object\n", topic);
+		PropLog::event("[node] %s: payload is not a JSON object\n", topic);
 		return;
 	}
 
 	m_received++;
+	PropLog::mark('.');
 	PropReader reader(m_in->as<JsonVariantConst>(), it->second.rename);
 	it->second.handler(reader);
 	m_in->clear();
@@ -369,20 +407,21 @@ void PropNode::endPublish(PropWriter &writer, PropDevice &device, const char *su
 	if (!len) {
 		// Overflow or unbalanced nesting. Loud, and nothing goes on the wire --
 		// a truncated payload would fail to parse at every subscriber.
-		Serial.printf("[node] %s: payload did not fit in %u bytes, dropped\n", topic.c_str(),
-		              (unsigned)m_capacity);
+		PropLog::event("[node] %s: payload did not fit in %u bytes, dropped\n", topic.c_str(),
+		               (unsigned)m_capacity);
 		return;
 	}
 
 	// Logged whether or not there is a broker, so a prop can be brought up and
 	// tested on serial alone before the network exists. The '-' marks a
 	// message that had nowhere to go.
-	Serial.printf("%s %s %s\n", m_mqtt.connected() ? "[pub]" : "[pub-]", topic.c_str(), m_out);
+	m_published++;
+	PropLog::event("%s %s %s\n", m_mqtt.connected() ? "[pub]" : "[pub-]", topic.c_str(), m_out);
 
 	if (!m_mqtt.connected()) {
 		return;
 	}
 	if (!m_mqtt.publish(topic.c_str(), (const uint8_t *)m_out, len, retained)) {
-		Serial.printf("[node] %s: publish failed\n", topic.c_str());
+		PropLog::event("[node] %s: publish failed\n", topic.c_str());
 	}
 }

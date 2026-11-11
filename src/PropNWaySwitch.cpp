@@ -1,5 +1,7 @@
 #include "PropNWaySwitch.h"
 
+#include "PropLog.h"
+
 // How long an invalid reading has to persist before it is worth mentioning on
 // serial. Far longer than any physical rotation, so normal use stays quiet.
 static const uint32_t ComplainAfterMs = 1000;
@@ -29,9 +31,9 @@ void PropNWaySwitch::begin() {
 	if (m_candidate >= 0) {
 		m_position = m_candidate;
 		m_hasPosition = true;
-		Serial.printf("[%s] %u-way switch at position %d\n", path(), m_count, m_position);
+		PropLog::event("[%s] %u-way switch at position %d\n", path(), m_count, m_position);
 	} else {
-		Serial.printf("[%s] %u-way switch: no valid position at boot\n", path(), m_count);
+		PropLog::event("[%s] %u-way switch: no valid position at boot\n", path(), m_count);
 	}
 }
 
@@ -68,8 +70,8 @@ void PropNWaySwitch::loop() {
 			m_wasInvalid = true;
 			m_complain.start(ComplainAfterMs);
 		} else if (complainReady) {
-			Serial.printf("[%s] no single contact closed for %lums -- check wiring\n", path(),
-			              (unsigned long)ComplainAfterMs);
+			PropLog::event("[%s] no single contact closed for %lums -- check wiring\n", path(),
+			               (unsigned long)ComplainAfterMs);
 			m_complain.start(ComplainAfterMs * 10);  // then nag less often
 		}
 		return;

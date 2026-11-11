@@ -43,6 +43,7 @@
 #include "PropLedRefresh.h"
 #include "PropLedSegment.h"
 #include "PropLink.h"
+#include "PropLog.h"
 #include "PropNWaySwitch.h"
 #include "PropNode.h"
 #include "PropReader.h"

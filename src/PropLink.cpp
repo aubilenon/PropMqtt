@@ -1,5 +1,7 @@
 #include "PropLink.h"
 
+#include "PropLog.h"
+
 #if !defined(PROPMQTT_NO_ETHERNET)
 
 bool EthLink::s_up = false;
@@ -18,25 +20,23 @@ void EthLink::configureStaticIp(IPAddress ip, IPAddress gateway, IPAddress subne
 void EthLink::onEvent(arduino_event_id_t event) {
 	switch (event) {
 		case ARDUINO_EVENT_ETH_START:
-			Serial.println("[link] ethernet started");
+			PropLog::event("[link] ethernet started\n");
 			break;
 		case ARDUINO_EVENT_ETH_CONNECTED:
-			Serial.println("[link] cable connected");
+			PropLog::event("[link] cable connected\n");
 			break;
 		case ARDUINO_EVENT_ETH_GOT_IP:
-			Serial.print("[link] ip ");
-			Serial.print(ETH.localIP());
-			Serial.printf(" (%s, %d Mbps)\n", ETH.fullDuplex() ? "full duplex" : "half duplex",
-			              ETH.linkSpeed());
+			PropLog::event("[link] ip %s (%s, %d Mbps)\n", ETH.localIP().toString().c_str(),
+			               ETH.fullDuplex() ? "full duplex" : "half duplex", ETH.linkSpeed());
 			s_up = true;
 			break;
 		case ARDUINO_EVENT_ETH_LOST_IP:
 		case ARDUINO_EVENT_ETH_DISCONNECTED:
-			Serial.println("[link] ethernet down");
+			PropLog::event("[link] ethernet down\n");
 			s_up = false;
 			break;
 		case ARDUINO_EVENT_ETH_STOP:
-			Serial.println("[link] ethernet stopped");
+			PropLog::event("[link] ethernet stopped\n");
 			s_up = false;
 			break;
 		default:

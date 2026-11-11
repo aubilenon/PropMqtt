@@ -1,5 +1,7 @@
 #include "PropDigitalInput.h"
 
+#include "PropLog.h"
+
 PropDigitalInput::PropDigitalInput(const char *path, IOPin pin, PropInputMode mode,
                                    uint16_t debounceMs)
 	: PropDevice(path), m_pin(pin), m_mode(mode), m_debounceMs(debounceMs), m_state(-1) {}
@@ -8,8 +10,8 @@ void PropDigitalInput::begin() {
 	m_pin.pinMode(propModeUsesPullUp(m_mode) ? INPUT_PULLUP : INPUT);
 	m_debounce.begin();
 	m_state = read();
-	Serial.printf("[%s] %s pin %d, initial state %d\n", path(),
-	              m_pin.isExpander() ? "expander" : "gpio", m_pin.pin(), m_state);
+	PropLog::event("[%s] %s pin %d, initial state %d\n", path(),
+	               m_pin.isExpander() ? "expander" : "gpio", m_pin.pin(), m_state);
 }
 
 int PropDigitalInput::read() {

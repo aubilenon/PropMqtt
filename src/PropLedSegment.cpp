@@ -1,5 +1,7 @@
 #include "PropLedSegment.h"
 
+#include "PropLog.h"
+
 #include <FastLED.h>
 
 #include "PropLedRefresh.h"
@@ -55,7 +57,7 @@ void PropLedSegment::begin() {
 		PropLedRefresh::ensureAttached(*node());
 	}
 
-	Serial.printf("[%s] %u leds\n", path(), m_count);
+	PropLog::event("[%s] %u leds\n", path(), m_count);
 }
 
 void PropLedSegment::subscribe() {
@@ -76,13 +78,13 @@ void PropLedSegment::subscribe() {
 			const char *hex = r.getString("color", nullptr);
 			if (hex) {
 				if (!parseHexColor(hex, red, green, blue)) {
-					Serial.printf("[%s] bad color \"%s\"\n", path(), hex);
+					PropLog::event("[%s] bad color \"%s\"\n", path(), hex);
 					return;
 				}
 			} else {
 				int32_t packed = r.getInt("color", -1);
 				if (packed < 0 || packed > 0xFFFFFF) {
-					Serial.printf("[%s] color out of range: %ld\n", path(), (long)packed);
+					PropLog::event("[%s] color out of range: %ld\n", path(), (long)packed);
 					return;
 				}
 				red = (packed >> 16) & 0xFF;

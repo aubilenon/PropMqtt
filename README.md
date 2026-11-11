@@ -94,6 +94,31 @@ devices, not one device publishing an array. That's the MQTT convention, it's
 what Home Assistant discovery expects, and adding a switch doesn't change the
 payload shape of the switches already there.
 
+## Serial logging
+
+Quiet by default — startup, sensor events, warnings, errors. That's what a prop
+sitting in a room should produce: enough that plugging in a cable tells you
+whether anything is happening, and no more.
+
+**Press any key** for running commentary: a `.` per inbound message, and a
+status line each second.
+
+```
+[node] 1987 loops/s  in 16/s  out 2/s  connected  dropped 0
+```
+
+**Escape** returns to quiet.
+
+The two write paths differ on purpose. `PropLog::event()` always prints and
+will block if it has to; it's for things that are rare and matter.
+`PropLog::detail()` and `mark()` print only when verbose and are **dropped**
+rather than allowed to block.
+
+That second rule is load-bearing. `Serial.write` blocks once the TX buffer
+fills, so chatty logging becomes loop latency — and the symptom shows up as
+sluggish message handling, which sends you debugging the wrong subsystem
+entirely. The `dropped` counter tells you when output is being discarded.
+
 ## Design notes
 
 **Devices determine content; the library determines syntax.** A device
