@@ -7,9 +7,13 @@ The library's job is to hide hardware fussiness so that broker traffic reflects
 hysteresis, settle detection and rate limiting all happen on the prop, not in
 whatever is subscribing.
 
-Status: early. Two device types (digital input, AS5600 dial) and the core
-node/transport. Built as a focused deliverable and as a design exploration for
-a possible transport rework of libTrivium.
+Status: early, but running on real hardware. Four device types (digital input,
+N-way switch, AS5600 dial, LED segment) plus the node, transport and logging.
+Built as a focused deliverable and as a design exploration for a possible
+transport rework of libTrivium.
+
+**`docs/status.md` is the handoff note** — where things stand, what's wired up,
+what's deliberately deferred, and the findings that cost a day to pin down.
 
 ## A sketch
 
