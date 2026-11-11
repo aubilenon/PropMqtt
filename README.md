@@ -131,6 +131,20 @@ store-a-deadline-and-only-update-it-on-an-event pattern latches shut after 24.85
 days (2^31 ms) of inactivity and stays shut for another 24.85 days. See
 `src/Cooldown.h`.
 
+**Props that receive a stream need `setLinkKeepalive()`.** A board that sends
+nothing receives high-rate inbound traffic in clumps — measured at 3–8 messages
+arriving together, 200–250ms apart, turning a 30fps animation into four visible
+steps. Any outbound traffic from the board makes it vanish, so the node can
+publish a tiny `<nodeBase>/tick` at a matching interval:
+
+```cpp
+node.setLinkKeepalive(33);   // for a 30fps inbound stream
+```
+
+Off by default, since a prop that takes the occasional command will never
+notice the latency. QoS 1 is not a substitute — PUBACKs only happen once a
+message has arrived, so the first of each burst still waits.
+
 **Devices run during an outage.** Debouncing and hysteresis stay accurate while
 the broker is unreachable, so the state published on reconnect is current rather
 than stale.

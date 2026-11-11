@@ -25,6 +25,8 @@ PropNode::PropNode(const char *name)
 	  m_out(nullptr),
 	  m_in(nullptr),
 	  m_received(0),
+	  m_keepaliveMs(0),
+	  m_keepaliveSeq(0),
 	  m_backoffMs(ReconnectMinMs),
 	  m_wasConnected(false),
 	  m_begun(false),
@@ -307,6 +309,7 @@ void PropNode::networkLoop() {
 				}
 			}
 		} else {
+			sendKeepalive();
 			// PubSubClient handles at most one inbound packet per loop() call.
 			// Called once per pass, that meters a burst out one message per
 			// iteration -- so an animation publishing several topics per frame
@@ -323,6 +326,19 @@ void PropNode::networkLoop() {
 			}
 		}
 	}
+}
+
+void PropNode::sendKeepalive() {
+	// ready() is called unconditionally so the gate's anchor stays fresh.
+	bool due = m_keepaliveGate.ready();
+	if (!m_keepaliveMs || !due) {
+		return;
+	}
+	m_keepaliveGate.start(m_keepaliveMs);
+	char payload[32];
+	int len = snprintf(payload, sizeof(payload), "{\"n\":%lu}", (unsigned long)++m_keepaliveSeq);
+	std::string topic = nodeTopic("tick");
+	m_mqtt.publish(topic.c_str(), (const uint8_t *)payload, len, false);
 }
 
 void PropNode::mqttTrampoline(char *topic, uint8_t *payload, unsigned int length) {
