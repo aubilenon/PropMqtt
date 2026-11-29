@@ -85,6 +85,14 @@ mosquitto_sub -h 192.168.1.10 -v -t '#'
 **Every payload is a JSON object**, including single-field ones. `{"state":1}`
 can grow a second field without breaking any subscriber; a bare `1` cannot.
 
+**Inbound payloads may also be MessagePack maps.** The format is detected per
+message from the first byte, so senders can mix formats and nothing needs
+configuring; handlers can't tell the difference. MessagePack is worth it for
+large, frequent messages such as animation frames, and it adds a binary type:
+`getBinary()` hands a handler raw bytes (e.g. a strip's RGB values) with no
+number parsing at all. Outbound payloads are always JSON, so `mosquitto_sub`
+stays readable.
+
 **State is retained.** A subscriber that connects late — or a backend that
 restarts — immediately knows the prop's full state with no round trip. This
 replaces polling entirely.

@@ -1,4 +1,5 @@
 #include "PropNode.h"
+#include "PropPayload.h"
 
 #include <ArduinoOTA.h>
 
@@ -376,7 +377,7 @@ void PropNode::onMessage(const char *topic, const uint8_t *payload, unsigned int
 		return;
 	}
 
-	DeserializationError err = deserializeJson(*m_in, payload, length);
+	DeserializationError err = deserializePayload(*m_in, payload, length);
 	if (err) {
 		PropLog::event("[node] %s: bad payload (%s)\n", topic, err.c_str());
 		return;
@@ -384,7 +385,7 @@ void PropNode::onMessage(const char *topic, const uint8_t *payload, unsigned int
 	if (!m_in->is<JsonObject>()) {
 		// Every payload is an object, in both directions. A bare scalar cannot
 		// grow a field later without breaking every subscriber.
-		PropLog::event("[node] %s: payload is not a JSON object\n", topic);
+		PropLog::event("[node] %s: payload is not an object\n", topic);
 		return;
 	}
 

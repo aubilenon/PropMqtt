@@ -80,6 +80,27 @@ public:
 		return s ? s : dflt;
 	}
 
+	/**
+	 * A MessagePack binary field (bin 8/16/32), e.g. a frame of raw RGB bytes.
+	 * Returns nullptr and sets `size` to 0 if the field is absent or is not
+	 * binary; JSON has no binary type, so a JSON payload always gets nullptr.
+	 *
+	 * The bytes live in the inbound document and are only valid for the
+	 * duration of the handler: copy them out, don't keep the pointer.
+	 */
+	const uint8_t *getBinary(const char *name, size_t &size) const {
+		JsonVariantConst f = m_v[wire(name)];
+		if (f.is<MsgPackBinary>()) {
+			MsgPackBinary bin = f.as<MsgPackBinary>();
+			if (bin.data()) {
+				size = bin.size();
+				return static_cast<const uint8_t *>(bin.data());
+			}
+		}
+		size = 0;
+		return nullptr;
+	}
+
 	/** A nested object. Returns an invalid reader if absent or not an object. */
 	PropReader object(const char *name) const {
 		JsonVariantConst f = m_v[wire(name)];

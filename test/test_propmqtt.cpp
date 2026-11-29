@@ -15,6 +15,7 @@ uint32_t g_fakeMillis = 0;
 
 #include "../src/Cooldown.h"
 #include "../src/PropRename.h"
+#include "../src/PropPayload.h"
 #include "../src/PropReader.h"
 #include "../src/PropWriter.h"
 
@@ -208,6 +209,112 @@ static void testReader() {
 	check(readT("null").getInt64("t", 7) == 7, "getInt64 default when null");
 }
 
+// --------------------------------------------------------------- payload ----
+
+// Parses raw bytes through the same entry point PropNode uses.
+static JsonDocument g_payloadDoc;
+static bool parse(const void *bytes, size_t n) {
+	g_payloadDoc.clear();
+	return !deserializePayload(g_payloadDoc, (const uint8_t *)bytes, n);
+}
+static PropReader payloadReader() { return PropReader(g_payloadDoc.as<JsonVariantConst>()); }
+
+static void testPayload() {
+	printf("payload\n");
+
+	// JSON still works, with and without leading whitespace.
+	{
+		const char *j = "{\"t\":3000000000,\"name\":\"door\"}";
+		check(parse(j, strlen(j)), "JSON parses");
+		check(payloadReader().getUint("t") == 3000000000u, "JSON uint field");
+		checkEq(payloadReader().getString("name"), "door", "JSON string field");
+		const char *ws = " \n{\"a\":1}";
+		check(parse(ws, strlen(ws)) && payloadReader().getInt("a") == 1, "JSON with leading whitespace");
+	}
+
+	// MessagePack fixmap: {"t": uint32 3000000000, "on": true, "f": float32 1.5}
+	{
+		const uint8_t m[] = {0x83, 0xa1, 't', 0xce, 0xb2, 0xd0, 0x5e, 0x00, 0xa2, 'o', 'n', 0xc3,
+			0xa1, 'f', 0xca, 0x3f, 0xc0, 0x00, 0x00};
+		check(parse(m, sizeof(m)), "msgpack fixmap parses");
+		PropReader r = payloadReader();
+		check(r.getUint("t") == 3000000000u, "msgpack uint32 field");
+		check(r.getInt64("t") == 3000000000LL, "msgpack uint32 via getInt64");
+		check(r.getBool("on"), "msgpack bool field");
+		check(r.getFloat("f") == 1.5f, "msgpack float field");
+	}
+
+	// MessagePack map16 header, nested object.
+	{
+		const uint8_t m[] = {0xde, 0x00, 0x01, 0xa5, 'l', 'a', 'y', 'e', 'r', 0x81, 0xa1, 'r', 0xcc, 0xff};
+		check(parse(m, sizeof(m)), "msgpack map16 parses");
+		check(payloadReader().object("layer").getInt("r") == 255, "msgpack nested object");
+	}
+
+	// Binary field: {"px": bin8 [10, 20, 30]}
+	{
+		const uint8_t m[] = {0x81, 0xa2, 'p', 'x', 0xc4, 0x03, 10, 20, 30};
+		check(parse(m, sizeof(m)), "msgpack binary parses");
+		size_t n = 99;
+		const uint8_t *px = payloadReader().getBinary("px", n);
+		check(px && n == 3 && px[0] == 10 && px[1] == 20 && px[2] == 30, "getBinary bytes");
+	}
+
+	// A full 117-LED frame as bin8 (351 bytes) round-trips intact.
+	{
+		const size_t Px = 117 * 3;
+		uint8_t m[1 + 3 + 3 + Px];  // map header, "px" key, bin16 header, pixels
+		size_t i = 0;
+		m[i++] = 0x81;
+		m[i++] = 0xa2;
+		m[i++] = 'p';
+		m[i++] = 'x';
+		m[i++] = 0xc5;  // bin16, since 351 > 255
+		m[i++] = Px >> 8;
+		m[i++] = Px & 0xff;
+		for (size_t k = 0; k < Px; k++) {
+			m[i++] = (uint8_t)(k * 7);
+		}
+		check(parse(m, sizeof(m)), "117-LED frame parses");
+		size_t n = 0;
+		const uint8_t *px = payloadReader().getBinary("px", n);
+		bool same = px && n == Px;
+		for (size_t k = 0; same && k < Px; k++) {
+			same = px[k] == (uint8_t)(k * 7);
+		}
+		check(same, "117-LED frame bytes intact");
+	}
+
+	// getBinary on absent, non-binary, and JSON fields.
+	{
+		const uint8_t m[] = {0x81, 0xa1, 's', 0xa2, 'h', 'i'};
+		parse(m, sizeof(m));
+		size_t n = 99;
+		check(payloadReader().getBinary("s", n) == nullptr && n == 0, "getBinary on string is null");
+		n = 99;
+		check(payloadReader().getBinary("missing", n) == nullptr && n == 0, "getBinary absent is null");
+		const char *j = "{\"px\":\"abc\"}";
+		parse(j, strlen(j));
+		n = 99;
+		check(payloadReader().getBinary("px", n) == nullptr && n == 0, "getBinary on JSON is null");
+	}
+
+	// Format detection.
+	{
+		const uint8_t fix[] = {0x80}, m16[] = {0xde}, m32[] = {0xdf}, arr[] = {0x90}, json[] = {'{'};
+		check(isMsgPackMap(fix, 1) && isMsgPackMap(m16, 1) && isMsgPackMap(m32, 1),
+			"map headers detected as msgpack");
+		check(!isMsgPackMap(arr, 1) && !isMsgPackMap(json, 1) && !isMsgPackMap(json, 0),
+			"array, JSON and empty not detected as msgpack");
+	}
+
+	// Truncated msgpack is an error, not a partial document.
+	{
+		const uint8_t m[] = {0x82, 0xa1, 'a', 0x01, 0xa1};
+		check(!parse(m, sizeof(m)), "truncated msgpack rejected");
+	}
+}
+
 // ---------------------------------------------------------------- timing ----
 
 static void testCooldown() {
@@ -307,6 +414,7 @@ static void testOneShot() {
 int main() {
 	testWriter();
 	testReader();
+	testPayload();
 	testCooldown();
 	testOneShot();
 	printf("\n%d checks, %d failures\n", g_checks, g_failures);
