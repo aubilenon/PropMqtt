@@ -1,6 +1,7 @@
 /**
  * Host-side tests for the parts of PropMqtt that are pure logic: the JSON
- * writer and the rollover-proof timing gates.
+ * writer, the reader's numeric conversions, and the rollover-proof timing
+ * gates.
  *
  * Build and run with test/run.sh
  */
@@ -14,6 +15,7 @@ uint32_t g_fakeMillis = 0;
 
 #include "../src/Cooldown.h"
 #include "../src/PropRename.h"
+#include "../src/PropReader.h"
 #include "../src/PropWriter.h"
 
 static int g_failures = 0;
@@ -142,6 +144,70 @@ static void testWriter() {
 	}
 }
 
+// ---------------------------------------------------------------- reader ----
+
+// Parses one {"t": <json>} message and hands back its reader. The document is
+// static so the reader's view stays valid until the next call.
+static PropReader readT(const char *json) {
+	static JsonDocument doc;
+	char buf[96];
+	snprintf(buf, sizeof(buf), "{\"t\":%s}", json);
+	doc.clear();
+	deserializeJson(doc, buf);
+	return PropReader(doc.as<JsonVariantConst>());
+}
+
+static void testReader() {
+	printf("reader\n");
+
+	// getInt: in range is unchanged.
+	check(readT("2147483647").getInt("t") == 2147483647, "getInt max int32");
+	check(readT("-2147483648").getInt("t") == INT32_MIN, "getInt min int32");
+	check(readT("-1").getInt("t") == -1, "getInt negative");
+
+	// getInt: out of range wraps like a C++ cast instead of reading as 0.
+	check(readT("2147483648").getInt("t") == INT32_MIN, "getInt 2^31 wraps to min");
+	check(readT("3000000000").getInt("t") == -1294967296, "getInt 3e9 wraps");
+	check(readT("4294967296").getInt("t") == 0, "getInt 2^32 wraps to 0");
+	check(readT("4294967297").getInt("t") == 1, "getInt 2^32+1 wraps to 1");
+	check(readT("3e9").getInt("t") == -1294967296, "getInt float-form 3e9 wraps");
+	check(readT("12.9").getInt("t") == 12, "getInt truncates fraction");
+	check(readT("-12.9").getInt("t") == -12, "getInt truncates negative fraction");
+
+	// A wrapped clock still gives correct elapsed time with unsigned math.
+	{
+		int32_t then = readT("2147483000").getInt("t");
+		int32_t now = readT("2147484000").getInt("t");
+		check((uint32_t)now - (uint32_t)then == 1000, "wrapped getInt clock subtracts correctly");
+	}
+
+	// getUint: exact up to 2^32-1, then wraps like a C++ cast.
+	check(readT("0").getUint("t") == 0u, "getUint zero");
+	check(readT("3000000000").getUint("t") == 3000000000u, "getUint 3e9 exact");
+	check(readT("4294967295").getUint("t") == UINT32_MAX, "getUint max uint32");
+	check(readT("4294967296").getUint("t") == 0u, "getUint 2^32 wraps to 0");
+	check(readT("4294967297").getUint("t") == 1u, "getUint 2^32+1 wraps to 1");
+	check(readT("-1").getUint("t") == UINT32_MAX, "getUint -1 wraps to max");
+	check(readT("3e9").getUint("t") == 3000000000u, "getUint float-form 3e9");
+	check(readT("12.9").getUint("t") == 12u, "getUint truncates fraction");
+	check(readT("1").getUint("missing", 7) == 7u, "getUint default when absent");
+
+	// getInt64: exact well past 32 bits.
+	check(readT("3000000000").getInt64("t") == 3000000000LL, "getInt64 3e9");
+	check(readT("4294967296").getInt64("t") == 4294967296LL, "getInt64 2^32");
+	check(readT("9007199254740993").getInt64("t") == 9007199254740993LL,
+		"getInt64 exact beyond double precision");
+	check(readT("9223372036854775807").getInt64("t") == INT64_MAX, "getInt64 max");
+	check(readT("-3000000000").getInt64("t") == -3000000000LL, "getInt64 negative");
+	check(readT("3e9").getInt64("t") == 3000000000LL, "getInt64 float-form 3e9");
+	check(readT("1e20").getInt64("t") == 0, "getInt64 beyond int64 reads 0");
+
+	// Defaults.
+	check(readT("1").getInt("missing", 7) == 7, "getInt default when absent");
+	check(readT("1").getInt64("missing", 7) == 7, "getInt64 default when absent");
+	check(readT("null").getInt64("t", 7) == 7, "getInt64 default when null");
+}
+
 // ---------------------------------------------------------------- timing ----
 
 static void testCooldown() {
@@ -240,6 +306,7 @@ static void testOneShot() {
 
 int main() {
 	testWriter();
+	testReader();
 	testCooldown();
 	testOneShot();
 	printf("\n%d checks, %d failures\n", g_checks, g_failures);

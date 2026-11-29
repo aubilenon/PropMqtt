@@ -33,9 +33,38 @@ public:
 
 	bool has(const char *name) const { return !m_v[wire(name)].isNull(); }
 
+	/**
+	 * A 32-bit integer. Out-of-range values wrap like a C++ cast
+	 * (3000000000 reads as -1294967296) rather than reading as 0, which is
+	 * what ArduinoJson's as<int32_t>() would do. Fractions truncate toward
+	 * zero. Use getInt64() for anything that can legitimately exceed 2^31,
+	 * such as a millisecond clock.
+	 */
 	int32_t getInt(const char *name, int32_t dflt = 0) const {
 		JsonVariantConst f = m_v[wire(name)];
-		return f.isNull() ? dflt : f.as<int32_t>();
+		// Go through int64 so the narrowing is ours (defined, modular) and a
+		// floating-point value is range-checked by ArduinoJson, avoiding the
+		// undefined behavior of an out-of-range double -> int32 conversion.
+		return f.isNull() ? dflt : (int32_t)f.as<int64_t>();
+	}
+	/**
+	 * An unsigned 32-bit integer, wrapping like a C++ cast, the same as
+	 * getInt(): -1 reads as 4294967295 and 4294967296 reads as 0. Good for a
+	 * wrapping 32-bit tick counter compared with (uint32_t)(now - then); use
+	 * getInt64() when the value must stay exact past 2^32.
+	 */
+	uint32_t getUint(const char *name, uint32_t dflt = 0) const {
+		JsonVariantConst f = m_v[wire(name)];
+		return f.isNull() ? dflt : (uint32_t)f.as<int64_t>();
+	}
+	/**
+	 * A 64-bit integer. Exact for any integer the JSON carries that fits in
+	 * int64; fractions truncate toward zero. Values outside the int64 range
+	 * read as 0.
+	 */
+	int64_t getInt64(const char *name, int64_t dflt = 0) const {
+		JsonVariantConst f = m_v[wire(name)];
+		return f.isNull() ? dflt : f.as<int64_t>();
 	}
 	float getFloat(const char *name, float dflt = 0.0f) const {
 		JsonVariantConst f = m_v[wire(name)];
