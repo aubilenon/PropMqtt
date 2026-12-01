@@ -61,7 +61,8 @@ PWM; a linear mix had a 9.4× spread in perceptual step size versus 1.6× now.
 
 **`setOffset()` on the AS5600 adds to the reading**, so `PropAS5600Dial` negates
 `zeroAtDegrees` internally — the parameter means "the reading you want to call
-zero". The console's value is 292.15.
+zero". The constructor value is now only a fallback: the dial is zeroed by
+publishing `{}` to `<path>/zero`, which saves to NVS.
 
 ## Open items
 

@@ -25,7 +25,7 @@ EthLink ethLink;              // or WiFiLink ethLink("ssid", "password");
 PropNode node("parlor");
 AS5600 encoder;
 
-PropAS5600Dial   dial("dial", encoder, /*zero at*/ 292.15);
+PropAS5600Dial   dial("dial", encoder);
 PropDigitalInput doorSwitch("door", 4);
 PropDigitalInput drawerSwitch("drawer", 5);
 
@@ -255,14 +255,28 @@ not how it got there. Publishes
 
 `raw_value` is the same position as `angle`, as an integer out of `raw_range`,
 so `raw_value / raw_range * 360 == angle`. It's the AS5600's native 12-bit
-count *after* zero-point calibration, so `raw_value` 0 is wherever you set
-`zeroAtDegrees`. Consumers that would rather work in integers can ignore
+count *after* zero-point calibration, so `raw_value` 0 is wherever the dial was
+last zeroed. Consumers that would rather work in integers can ignore
 `angle` entirely — and `rename()` can drop either name onto whatever the
 subscriber already expects.
 
+**Zeroing** works like taring a scale: point the dial at its zero mark and send
+
+```
+mosquitto_pub -h <broker> -t dial/zero -m '{}'
+```
+
+The zero point is saved to NVS (the esp32 `Preferences` store) keyed by the
+device path, so it survives reboots and OTA, and two copies of a prop run the
+same binary — zero each one once after assembly. Don't publish it with `-r`:
+the broker would replay it on every reconnect and re-zero wherever the dial
+sits. NVS keys are capped at 15 characters, so keep the path that short.
+Saved values are wiped by `erase_flash` or "Erase All Flash" uploads, not by
+ordinary uploads.
+
 ```cpp
 PropAS5600Dial dial("dial", encoder,
-                    /*zeroAtDegrees*/  292.15, // reading to call zero
+                    /*zeroAtDegrees*/  0,      // fallback if never zeroed
                     /*deadbandDegrees*/ 1.5,
                     /*minIntervalMs*/   50,
                     /*settleMs*/        150);
@@ -348,14 +362,6 @@ Xtensa.
 - Animated LED subsystem (the reason inbound payloads need room).
 - Home Assistant MQTT discovery.
 - Detented/crank AS5600 device.
-- **Calibration workflow.** Two wants, in order of appetite:
-  1. A calibrate mode, entered by holding the board's button at boot, that
-     prints raw readings so a dial can be re-zeroed with a single flash instead
-     of flash-read-edit-reflash.
-  2. Calibration over serial, persisted to NVS. The real motivation: two
-     physical instances of the same prop will never have the magnet glued on
-     identically, and they should still run the same binary. Today the zero
-     point is a compile-time constant, which forces per-instance firmware.
 - Broker discovery by name. The core has `CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES`
   enabled, so `setBroker("broker.local")` should resolve through the normal
   path and retry for free inside the existing backoff loop. Worth pairing with

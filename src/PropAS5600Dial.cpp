@@ -1,6 +1,14 @@
 #include "PropAS5600Dial.h"
 
+#include <Preferences.h>
+
 #include "PropLog.h"
+#include "PropNode.h"
+
+// NVS namespace for saved zero points, keyed by device path. NVS limits both
+// namespace and key to 15 characters.
+static const char *ZeroNamespace = "as5600-zero";
+static const size_t NvsKeyMax = 15;
 
 static const uint32_t HealthIntervalMs = 2000;
 
@@ -40,12 +48,28 @@ PropAS5600Dial::PropAS5600Dial(const char *path, AS5600 &encoder, float zeroAtDe
 void PropAS5600Dial::begin() {
 	m_encoder.begin();
 	m_encoder.setDirection(m_reversed ? AS5600_COUNTERCLOCK_WISE : AS5600_CLOCK_WISE);
+
+	// A saved zero point beats the compiled-in one. Opened read-write even
+	// though we only read: a read-only open of a namespace that has never been
+	// written fails and logs an error on every first boot.
+	const char *zeroSource = "default";
+	if (strlen(path()) > NvsKeyMax) {
+		PropLog::event("[%s] path longer than %u chars; zero point cannot be saved\n", path(),
+		               (unsigned)NvsKeyMax);
+	} else {
+		Preferences prefs;
+		if (prefs.begin(ZeroNamespace, false)) {
+			if (prefs.isKey(path())) {
+				m_zeroAt = prefs.getFloat(path(), m_zeroAt);
+				zeroSource = "saved";
+			}
+			prefs.end();
+		}
+	}
 	// setOffset() *adds* to the raw reading, so to make m_zeroAt report as zero
 	// the hardware offset is its negation. The library normalizes negatives
 	// into 0..4095 itself.
-	if (m_zeroAt != 0.0f) {
-		m_encoder.setOffset(-m_zeroAt);
-	}
+	m_encoder.setOffset(-m_zeroAt);
 
 	m_rateGate.begin();
 	m_healthGate.begin();
@@ -55,8 +79,43 @@ void PropAS5600Dial::begin() {
 	m_raw = m_encoder.readAngle();
 	m_angle = m_raw * AS5600_RAW_TO_DEGREES;
 	m_published = m_angle;
-	PropLog::event("[%s] dial at %.2f degrees (%u/%ld), magnet %s\n", path(), m_angle, m_raw,
-	               (long)RawRange, m_magnet);
+	PropLog::event("[%s] dial at %.2f degrees (%u/%ld), magnet %s, zero %.2f (%s)\n", path(),
+	               m_angle, m_raw, (long)RawRange, m_magnet, m_zeroAt, zeroSource);
+}
+
+void PropAS5600Dial::subscribe() {
+	node()->subscribeCommand(*this, "zero", [this](PropReader &) { zeroHere(); });
+}
+
+void PropAS5600Dial::zeroHere() {
+	// A fresh reading rather than m_raw: the tracked value can lag the real
+	// position by up to the noise floor.
+	uint16_t raw = m_encoder.readAngle();
+	// The library applies the offset first and the direction flip after it, so
+	// undo the flip to get back to offset-relative counts.
+	if (m_reversed) {
+		raw = (RawRange - raw) & (RawRange - 1);
+	}
+	// raw is (physical - zeroAt), so the physical reading here is their sum.
+	m_zeroAt = fmodf(m_zeroAt + raw * AS5600_RAW_TO_DEGREES, 360.0f);
+	m_encoder.setOffset(-m_zeroAt);
+
+	bool saved = false;
+	if (strlen(path()) <= NvsKeyMax) {
+		Preferences prefs;
+		if (prefs.begin(ZeroNamespace, false)) {
+			saved = prefs.putFloat(path(), m_zeroAt) == sizeof(float);
+			prefs.end();
+		}
+	}
+	PropLog::event("[%s] zeroed at %.2f degrees%s\n", path(), m_zeroAt,
+	               saved ? ", saved" : ", NOT SAVED (lost on reboot)");
+
+	// Publish the new zero straight away rather than waiting for motion.
+	m_raw = m_encoder.readAngle();
+	m_angle = m_raw * AS5600_RAW_TO_DEGREES;
+	m_moving = false;
+	publishAngle();
 }
 
 const char *PropAS5600Dial::magnetLabel(uint8_t status) {
